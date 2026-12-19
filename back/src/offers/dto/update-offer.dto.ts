@@ -6,13 +6,13 @@ import {
   IsEnum,
   IsInt,
   IsString,
-  IsUrl,
   Max,
   MaxLength,
   Min,
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { IsImageSource } from '../../common/validators/is-image-source.validator.js';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -44,8 +44,7 @@ export class UpdateOfferDto {
     typeof value === 'string' && value.trim() === '' ? null : trimString({ value }),
   )
   @ValidateIf((_, value) => value !== undefined && value !== null)
-  @IsUrl({ require_protocol: true }, { message: 'Image URL must be a valid http/https URL' })
-  @MaxLength(500)
+  @IsImageSource({ message: 'Offer image must be a valid URL or uploaded image file' })
   imageUrl?: string | null;
 
   @ApiPropertyOptional({ example: 19000 })

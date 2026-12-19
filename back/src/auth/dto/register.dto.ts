@@ -6,12 +6,12 @@ import {
   IsEmail,
   IsIn,
   IsString,
-  IsUrl,
   MaxLength,
   MinLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { IsImageSource } from '../../common/validators/is-image-source.validator.js';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -52,13 +52,15 @@ export class RegisterBusinessDto {
   @MaxLength(80)
   city: string;
 
-  @ApiPropertyOptional({ example: 'https://images.unsplash.com/photo-1509440159596-0249088772ff' })
+  @ApiPropertyOptional({
+    example: 'https://images.unsplash.com/photo-1509440159596-0249088772ff',
+    description: 'Public http/https URL or uploaded base64 data:image URI',
+  })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() === '' ? undefined : trimString({ value }),
   )
   @ValidateIf((_, value) => value !== undefined)
-  @IsUrl({ require_protocol: true }, { message: 'Business image URL must be a valid http/https URL' })
-  @MaxLength(500)
+  @IsImageSource({ message: 'Business image must be a valid URL or uploaded image file' })
   imageUrl?: string;
 }
 

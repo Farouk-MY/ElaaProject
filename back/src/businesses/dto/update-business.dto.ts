@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsString, IsUrl, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { IsImageSource } from '../../common/validators/is-image-source.validator.js';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -51,7 +52,6 @@ export class UpdateBusinessDto {
     typeof value === 'string' && value.trim() === '' ? null : trimString({ value }),
   )
   @ValidateIf((_, value) => value !== undefined && value !== null)
-  @IsUrl({ require_protocol: true }, { message: 'Image URL must be a valid http/https URL' })
-  @MaxLength(500)
+  @IsImageSource({ message: 'Business image must be a valid URL or uploaded image file' })
   imageUrl?: string | null;
 }

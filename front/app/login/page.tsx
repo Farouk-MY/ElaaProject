@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, KeyRound, Leaf, Store, User as UserIcon } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Leaf, Store } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
@@ -87,20 +87,12 @@ function LoginFormContent() {
 
           <div className="mt-8 rounded-2xl bg-white/10 p-4 space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#8FBF70]">
-              Quick Demo Access
+              Initial Partner Accounts
             </p>
             <p className="text-xs text-[#E7F2DF]/85">
-              Exploring LastCall locally? Autofill a seeded demo account with one click:
+              Sign in to a bootstrapped partner kitchen or register your own customer / partner account:
             </p>
             <div className="grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo("amine@demo.lastcall.tn")}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
-              >
-                <UserIcon className="h-4 w-4 shrink-0 text-[#8FBF70]" aria-hidden="true" />
-                <span>Customer: Amine Demo (amine@demo.lastcall.tn)</span>
-              </button>
               <button
                 type="button"
                 onClick={() => fillDemo("bakery@demo.lastcall.tn")}
@@ -109,6 +101,21 @@ function LoginFormContent() {
                 <Store className="h-4 w-4 shrink-0 text-[#F28B62]" aria-hidden="true" />
                 <span>Partner: Golden Bakery (bakery@demo.lastcall.tn)</span>
               </button>
+              <button
+                type="button"
+                onClick={() => fillDemo("kitchen@demo.lastcall.tn")}
+                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
+              >
+                <Store className="h-4 w-4 shrink-0 text-[#8FBF70]" aria-hidden="true" />
+                <span>Partner: Dar El Medina (kitchen@demo.lastcall.tn)</span>
+              </button>
+              <Link
+                href="/register"
+                className="mt-1 inline-flex items-center justify-between rounded-xl border border-[#8FBF70]/50 bg-[#8FBF70]/15 px-3 py-2 text-xs font-semibold text-[#E7F2DF] hover:bg-[#8FBF70]/25 transition-colors"
+              >
+                <span>Create your own Customer or Partner account</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </div>

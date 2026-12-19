@@ -38,7 +38,7 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       LOG_FORMAT: ${LOG_FORMAT:-json}
-      AUTO_SEED_DEMO: ${AUTO_SEED_DEMO:-true}
+      DB_BOOTSTRAP_PARTNERS: ${DB_BOOTSTRAP_PARTNERS:-true}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
     healthcheck:

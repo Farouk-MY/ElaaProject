@@ -32,10 +32,10 @@ Full offer breakdown, partner business profile, exact TND discount calculation, 
 
 ![LastCall Offer Details](docs/screenshots/06-offer-details.png)
 
-### 4. Secure Authentication & Quick Demo Access (`/login`)
-HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` password verification and one-click autofill for both permanent demo accounts.
+### 4. Secure Authentication & Account Onboarding (`/login` & `/register`)
+HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` password verification, quick access to bootstrapped partner kitchens, and open registration to create your own Customer or Partner account.
 
-![LastCall Login Page with Demo Accounts](docs/screenshots/02-login-demo.png)
+![LastCall Login Page](docs/screenshots/02-login-demo.png)
 
 ### 5. Customer Dashboard — Active Pickup Codes & History (`/dashboard`)
 Overview metrics (active pickups, collected orders, estimated TND saved), copyable monospace pickup codes, self-service cancellation with automatic stock restoration, and order history.
@@ -48,7 +48,7 @@ Dedicated deep-forest business management interface for partners to publish, edi
 ![LastCall Partner Studio](docs/screenshots/04-partner-studio.png)
 
 ### 7. Create & Edit Surplus Offers (`/partner/offers/new`)
-Guided offer creation form with live TND-to-millimes conversion, automatic discount calculation, quick photo presets, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
+Guided offer creation form with **direct PC image upload** (client-side optimized) or image URL input, live TND-to-millimes conversion, automatic discount calculation, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
 
 ![LastCall Create Surplus Offer](docs/screenshots/03-create-offer.png)
 
@@ -59,40 +59,27 @@ Self-documented REST API supporting cookie and bearer authorization testing dire
 
 ---
 
-## Permanent Demo Accounts & Seeded Data
+## Automatic Post-Init SQL Partner Bootstrap & Accounts
 
-Both permanent demo accounts are seeded idempotently into **PostgreSQL** via [back/prisma/seed.mjs](back/prisma/seed.mjs) with properly hashed `scrypt` passwords and authenticate through the real NestJS authentication endpoints (`POST /api/v1/auth/login`). They persist across Docker restarts without losing user-created offers or reservations.
+Instead of relying on an external `seed.mjs` script file, LastCall runs **idempotent SQL initialization** automatically right after PostgreSQL migrations succeed via [back/src/prisma/database-bootstrap.service.ts](back/src/prisma/database-bootstrap.service.ts) (`OnApplicationBootstrap`, controlled by `DB_BOOTSTRAP_PARTNERS=true` and automatically skipped during test runs).
 
-| Role | Name / Business | Email | Password | City | Access |
-|------|----------------|-------|----------|------|--------|
-| **`PARTNER`** | **Golden Bakery** | `bakery@demo.lastcall.tn` | `DemoPass123!` | Tunis | Partner Studio (`/partner`), Create/Edit/Pause/Archive offers, Confirm pickups |
-| **`CUSTOMER`** | **Amine Demo** | `amine@demo.lastcall.tn` | `DemoPass123!` | — | Explore Marketplace (`/offers`), Reserve baskets, Customer Dashboard (`/dashboard`), Cancel eligible reservations |
+- **Partners & initial offers** are inserted directly into PostgreSQL with `INSERT ... ON CONFLICT DO NOTHING` / `WHERE NOT EXISTS`, so existing partner edits, custom offers, and user data are **never overwritten or duplicated** on restart.
+- **No pre-made Customer accounts** are created: you register your own **Customer** account via `/register`, and you can also register your own **Partner** business via `/register?role=PARTNER` and upload your own storefront & food photos directly from your PC (or paste any URL).
 
-### Demo Business Profile (`Golden Bakery`)
-- **Business Name**: `Golden Bakery`
-- **City**: `Tunis`
-- **Address**: `14 Avenue Habib Bourguiba, Centre Ville`
-- **Description**: `Fresh bakery products and pastries at discounted prices.`
+### Bootstrapped Partner Accounts (Password: `DemoPass123!`)
 
-### Initial Seeded Offers (PostgreSQL Records)
+| Business Name | City | Partner Email | Category Highlights |
+|---------------|------|---------------|---------------------|
+| **Golden Bakery** | Tunis | `bakery@demo.lastcall.tn` | *Croissant & Pastry Box* (`6.500 TND`), *Fresh Bread Bundle* (`4.000 TND`), *Mixed Bakery Surprise Box* (`8.500 TND`), *Evening Pastry Selection* (`9.500 TND`) |
+| **Dar El Medina Kitchen** | Tunis | `kitchen@demo.lastcall.tn` | *Chef Mediterranean Evening Meal Box* (`11.500 TND`), *Warm Tunisian Pasta & Mezze Dinner Pack* (`9.500 TND`) |
+| **Pâtisserie Jasmin & Pistache** | Sousse | `patisserie@demo.lastcall.tn` | *Pistachio Tart & Fine Pastry Tasting Box* (`10.500 TND`), *Almond & Orange Blossom Sweet Coffret* (`13.500 TND`) |
+| **Primeur Carthage Bio Market** | Tunis | `market@demo.lastcall.tn` | *Cap Bon Seasonal Produce Rescue Crate* (`9.000 TND`), *Artisan Cheese & Deli Surprise Bag* (`14.000 TND`) |
 
-All prices are stored accurately as integer **millimes** (`1 TND = 1,000 millimes`) to prevent floating-point rounding errors:
+### Recommended Live Walkthrough
 
-| Offer Title | Category | Original Price | Discounted Price | Discount | Initial Qty |
-|-------------|----------|---------------|------------------|----------|-------------|
-| **Croissant & Pastry Box** | `BAKERY` | `16.000 TND` (`16000`) | `6.500 TND` (`6500`) | `-59%` | `8` |
-| **Fresh Bread Bundle** | `BAKERY` | `10.000 TND` (`10000`) | `4.000 TND` (`4000`) | `-60%` | `10` |
-| **Mixed Bakery Surprise Box** | `BAKERY` | `20.000 TND` (`20000`) | `8.500 TND` (`8500`) | `-58%` | `6` |
-| **Evening Pastry Selection** | `PASTRIES` | `24.000 TND` (`24000`) | `9.500 TND` (`9500`) | `-60%` | `7` |
-
-### Live Partner -> Customer Demo Walkthrough
-
-1. Open http://localhost:3000/login and click **Partner: Golden Bakery (`bakery@demo.lastcall.tn`)**, then **Sign In**.
-2. In **Partner Studio** (`/partner`), click **Create Surplus Offer**, enter a title, description, TND prices, quantity, and pickup window, then click **Publish Offer Now**.
-3. The offer is saved directly into PostgreSQL and appears immediately in Partner Studio's **Offers** tab with a **View in Marketplace** link—no manual page refresh required.
-4. Click **Sign Out**, log in as **Customer: Amine Demo (`amine@demo.lastcall.tn`)**, and open **Explore Offers** (`/offers`).
-5. Your newly published **Golden Bakery** offer appears live at the top of the marketplace. Open it, choose a quantity, and click **Reserve** to receive an instant `LC-XXXXXX` pickup code and watch stock decrement atomically.
-6. Visit **My Reservations** (`/dashboard`), refresh the page to confirm PostgreSQL persistence, and optionally click **Cancel reservation** -> **Confirm cancel** to verify the reserved quantity is immediately restored to the offer's stock.
+1. **Create your own Customer account**: Open http://localhost:3000/register, select **Customer Account**, register, browse all SQL-bootstrapped partner offers on `/offers`, reserve a basket to receive an instant `LC-XXXXXX` pickup code, and manage or cancel it on `/dashboard`.
+2. **Create your own Partner business & upload your own food offers**: Open http://localhost:3000/register?role=PARTNER, register your own bakery/restaurant with an uploaded storefront image from your PC, open **Partner Studio** (`/partner`), and click **Create Surplus Offer** to publish your own custom dish with your own image, title, TND price, quantity, and pickup window.
+3. **Or sign into an existing bootstrapped Partner**: Use `/login` to test `bakery@demo.lastcall.tn` (`Golden Bakery`) with `DemoPass123!` and inspect incoming customer reservations and pickup confirmations.
 
 ---
 
@@ -144,8 +131,7 @@ project/
 ├── back/                           # NestJS 12 REST API backend
 │   ├── prisma/
 │   │   ├── schema.prisma           # User, Business, Offer, Reservation models & enums
-│   │   ├── migrations/             # Committed SQL migrations
-│   │   └── seed.mjs                # Idempotent, non-destructive demo seed (Golden Bakery & Amine Demo)
+│   │   └── migrations/             # Committed SQL migrations
 │   ├── scripts/
 │   │   └── local-pg.mjs            # Optional local embedded PostgreSQL 17 helper
 │   ├── src/
@@ -154,11 +140,11 @@ project/
 │   │   ├── offers/                 # Public discovery, filtering, pagination, partner CRUD & status
 │   │   ├── reservations/           # Transactional reservations, pickup codes, cancel & pickup flows
 │   │   ├── health/                 # GET /health (DB liveness probe)
-│   │   ├── prisma/                 # Singleton PrismaService
-│   │   └── common/                 # Guards, decorators, exception filter, JSON request logger
+│   │   ├── prisma/                 # Singleton PrismaService + SQL DatabaseBootstrapService
+│   │   └── common/                 # Guards, decorators, IsImageSource validator, JSON logger
 │   ├── test/                       # Supertest E2E & concurrency test suite (PostgreSQL 17)
 │   ├── Dockerfile
-│   ├── docker-entrypoint.sh        # Runs migrations + idempotent seed before starting API
+│   ├── docker-entrypoint.sh        # Runs migrations before starting NestJS API
 │   └── package.json
 ├── docker-compose.yml
 ├── .env.example
@@ -187,8 +173,7 @@ docker compose up --build -d
 On startup, the backend container automatically:
 1. Waits until `lastcall-postgres` reports `healthy`.
 2. Applies committed Prisma migrations (`npx prisma migrate deploy`).
-3. Runs the idempotent seed script (`node prisma/seed.mjs`) to ensure `Golden Bakery`, `Amine Demo`, and initial demo offers exist without duplicating or erasing user-created data.
-4. Starts the NestJS API on port `3001`, followed by the Next.js frontend on port `3000`.
+3. Starts the NestJS API on port `3001`, where `DatabaseBootstrapService` runs idempotent SQL (`INSERT ... ON CONFLICT DO NOTHING`) to ensure initial partner businesses and offers exist in PostgreSQL (without creating fake customers or overwriting user data), followed by the Next.js frontend on port `3000`.
 
 ### 3. Access the Running Application
 | Service | URL |
@@ -205,9 +190,6 @@ docker compose ps
 
 # Follow structured JSON backend logs
 docker compose logs -f backend
-
-# Re-run idempotent demo seed inside Docker (safe to run multiple times)
-docker compose exec backend npm run prisma:seed
 
 # Restart containers while preserving PostgreSQL volume & all user data
 docker compose restart
@@ -235,13 +217,12 @@ cp .env.example .env
 # 3. (Optional) Start embedded PostgreSQL 17 if no local Postgres is running
 cd back && npm run db:local
 
-# 4. Generate Prisma client, apply migrations, and seed demo accounts & offers
+# 4. Generate Prisma client and apply migrations
 cd back
 npm run prisma:generate
 npm run prisma:migrate:deploy
-npm run prisma:seed
 
-# 5. Start NestJS backend (port 3001)
+# 5. Start NestJS backend (port 3001 — automatically bootstraps initial partners via SQL)
 npm run start:dev
 
 # 6. In a new terminal, start Next.js frontend (port 3000)
@@ -265,7 +246,7 @@ cd front && npm run dev
 | `COOKIE_SECURE` | Set `true` behind HTTPS/TLS; `false` on local HTTP | `false` |
 | `FRONTEND_URL` | Allowed CORS origin(s) for browser credentials | `http://localhost:3000` |
 | `LOG_FORMAT` | `json` (structured stdout) or `pretty` | `json` |
-| `AUTO_SEED_DEMO` | Ensure permanent demo accounts & offers on Docker startup | `true` |
+| `DB_BOOTSTRAP_PARTNERS` | Auto-insert initial partner businesses & offers via SQL after DB init | `true` |
 | `FRONTEND_PORT` | Host port mapped to Next.js frontend | `3000` |
 | `NEXT_PUBLIC_API_URL` | Browser-accessible API URL | `http://localhost:3001` |
 | `INTERNAL_API_URL` | Container-to-container API URL for SSR | `http://backend:3001` (Docker) / `http://localhost:3001` (local) |

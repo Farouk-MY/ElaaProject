@@ -22,6 +22,7 @@ import { Suspense, useCallback, useEffect, useState, type FormEvent } from "reac
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { OfferImage } from "@/components/ui/offer-image";
 import { DashboardSkeleton } from "@/components/ui/skeletons";
 import { useAuth } from "@/context/auth-context";
@@ -919,19 +920,12 @@ function PartnerDashboardContent() {
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label htmlFor="prof-image" className="block text-sm font-semibold text-[#202923]">
-                    Storefront image URL
-                  </label>
-                  <input
-                    id="prof-image"
-                    type="url"
-                    value={bizImageUrl}
-                    onChange={(e) => setBizImageUrl(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
-                  />
-                </div>
+                <ImageUploadField
+                  id="prof-image"
+                  label="Storefront photo"
+                  value={bizImageUrl}
+                  onChange={setBizImageUrl}
+                />
 
                 <div className="pt-2">
                   <Button type="submit" disabled={savingProfile}>

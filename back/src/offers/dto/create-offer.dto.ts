@@ -7,13 +7,13 @@ import {
   IsIn,
   IsInt,
   IsString,
-  IsUrl,
   Max,
   MaxLength,
   Min,
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { IsImageSource } from '../../common/validators/is-image-source.validator.js';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -37,13 +37,15 @@ export class CreateOfferDto {
   @IsEnum(OfferCategory, { message: 'Category must be BAKERY, MEALS, PASTRIES, GROCERIES, or OTHER' })
   category: OfferCategory;
 
-  @ApiPropertyOptional({ example: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a' })
+  @ApiPropertyOptional({
+    example: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a',
+    description: 'Public http/https URL or uploaded base64 data:image URI',
+  })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() === '' ? undefined : trimString({ value }),
   )
   @ValidateIf((_, value) => value !== undefined)
-  @IsUrl({ require_protocol: true }, { message: 'Image URL must be a valid http/https URL' })
-  @MaxLength(500)
+  @IsImageSource({ message: 'Offer image must be a valid URL or uploaded image file' })
   imageUrl?: string;
 
   @ApiProperty({ example: 18500, description: 'Original price in Tunisian millimes (1 TND = 1000)' })

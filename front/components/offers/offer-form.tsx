@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Image as ImageIcon, Sparkles } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary, type FormErrorItem } from "@/components/ui/error-summary";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { OfferImage } from "@/components/ui/offer-image";
 import { ApiError, offersApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
@@ -151,8 +152,12 @@ export function OfferForm({
       addErr("offer-pickup-end", "Pickup end time must be in the future.");
     }
 
-    if (imageUrl.trim() && !/^https?:\/\/.+/i.test(imageUrl.trim())) {
-      addErr("offer-image-url", "Image URL must start with http:// or https://");
+    if (
+      imageUrl.trim() &&
+      !/^https?:\/\/.+/i.test(imageUrl.trim()) &&
+      !imageUrl.trim().startsWith("data:image/")
+    ) {
+      addErr("offer-image-url", "Upload an image file or enter a valid http:// or https:// URL.");
     }
 
     setFieldErrors(nextFieldErrors);
@@ -474,39 +479,21 @@ export function OfferForm({
             </div>
           </div>
 
-          {/* Image URL + Quick Presets */}
+          {/* Custom Image Upload / URL + Quick Presets */}
           <div className="space-y-2.5">
-            <label htmlFor="offer-image-url" className="block text-sm font-semibold text-[#202923]">
-              Food photo URL <span className="text-xs font-normal text-[#4E5C53]">(optional)</span>
-            </label>
-            <div className="relative">
-              <ImageIcon
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4E5C53]"
-                aria-hidden="true"
-              />
-              <input
-                id="offer-image-url"
-                type="url"
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                aria-invalid={Boolean(fieldErrors["offer-image-url"])}
-                aria-describedby={
-                  fieldErrors["offer-image-url"] ? "offer-image-url-error" : undefined
-                }
-                placeholder="https://images.unsplash.com/..."
-                className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] pl-10 pr-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
-              />
-            </div>
-            {fieldErrors["offer-image-url"] ? (
-              <p id="offer-image-url-error" className="text-xs font-medium text-[#B91C1C]">
-                {fieldErrors["offer-image-url"]}
-              </p>
-            ) : null}
+            <ImageUploadField
+              id="offer-image-url"
+              label="Food photo"
+              value={imageUrl}
+              onChange={setImageUrl}
+              error={fieldErrors["offer-image-url"]}
+              errorId="offer-image-url-error"
+            />
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4E5C53]">
                 <Sparkles className="h-3.5 w-3.5 text-[#173F35]" aria-hidden="true" />
-                Quick photo:
+                Or quick sample:
               </span>
               {CURATED_PRESETS.map((preset) => (
                 <button

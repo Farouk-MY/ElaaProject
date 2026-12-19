@@ -1,4 +1,5 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { AUTH_COOKIE_NAME } from './common/constants/auth.constants.js';
@@ -6,6 +7,12 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { RequestLoggingInterceptor } from './common/interceptors/request-logging.interceptor.js';
 
 export function configureApp(app: INestApplication): void {
+  if ('useBodyParser' in app && typeof app.useBodyParser === 'function') {
+    const expressApp = app as NestExpressApplication;
+    expressApp.useBodyParser('json', { limit: '5mb' });
+    expressApp.useBodyParser('urlencoded', { extended: true, limit: '5mb' });
+  }
+
   app.use(cookieParser());
 
   app.setGlobalPrefix('api/v1', {

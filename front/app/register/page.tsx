@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorSummary, type FormErrorItem } from "@/components/ui/error-summary";
+import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { useAuth } from "@/context/auth-context";
 import { ApiError } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
@@ -78,8 +79,12 @@ function RegisterFormContent() {
       if (businessDescription.trim().length < 10) {
         addErr("biz-description", "Business description must be at least 10 characters.");
       }
-      if (businessImageUrl.trim() && !/^https?:\/\/.+/i.test(businessImageUrl.trim())) {
-        addErr("biz-image", "Business image URL must start with http:// or https://");
+      if (
+        businessImageUrl.trim() &&
+        !/^https?:\/\/.+/i.test(businessImageUrl.trim()) &&
+        !businessImageUrl.trim().startsWith("data:image/")
+      ) {
+        addErr("biz-image", "Upload an image file or enter a valid http:// or https:// URL.");
       }
     }
 
@@ -482,27 +487,14 @@ function RegisterFormContent() {
                 ) : null}
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="biz-image" className="block text-sm font-semibold text-[#202923]">
-                  Storefront photo URL{" "}
-                  <span className="text-xs font-normal text-[#4E5C53]">(optional)</span>
-                </label>
-                <input
-                  id="biz-image"
-                  type="url"
-                  value={businessImageUrl}
-                  onChange={(e) => setBusinessImageUrl(e.target.value)}
-                  aria-invalid={Boolean(fieldErrors["biz-image"])}
-                  aria-describedby={fieldErrors["biz-image"] ? "biz-image-err" : undefined}
-                  placeholder="https://images.unsplash.com/..."
-                  className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
-                />
-                {fieldErrors["biz-image"] ? (
-                  <p id="biz-image-err" className="text-xs font-medium text-[#B91C1C]">
-                    {fieldErrors["biz-image"]}
-                  </p>
-                ) : null}
-              </div>
+              <ImageUploadField
+                id="biz-image"
+                label="Storefront photo"
+                value={businessImageUrl}
+                onChange={setBusinessImageUrl}
+                error={fieldErrors["biz-image"]}
+                errorId="biz-image-err"
+              />
             </fieldset>
           ) : null}
 

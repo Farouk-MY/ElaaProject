@@ -264,7 +264,9 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       })
       .expect(400);
 
-    // 7. Partner A creates a DRAFT offer and publishes it
+    // 7. Partner A creates a DRAFT offer (with uploaded base64 image) and publishes it
+    const tinyUploadedPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const createOfferRes = await request(server)
       .post('/api/v1/offers')
       .set('Cookie', partnerACookie)
@@ -272,6 +274,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         title: 'Evening Butter Croissant Box',
         description: 'Six golden croissants and two brioche rolls baked today.',
         category: 'BAKERY',
+        imageUrl: tinyUploadedPng,
         originalPriceMillimes: 18000,
         discountedPriceMillimes: 7500,
         totalQuantity: 5,
@@ -282,6 +285,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .expect(201);
 
     const offerId = createOfferRes.body.offer.id as string;
+    expect(createOfferRes.body.offer.imageUrl).toBe(tinyUploadedPng);
     expect(createOfferRes.body.offer.availableQuantity).toBe(5);
     expect(createOfferRes.body.offer.discountPercent).toBe(58);
 
@@ -438,5 +442,31 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     // Logout clears cookie
     const logoutRes = await request(server).post('/api/v1/auth/logout').expect(200);
     expect(logoutRes.headers['set-cookie'][0]).toContain('lastcall_token=;');
+  });
+
+  it('DatabaseBootstrapService creates initial partner businesses and offers idempotently via SQL', async () => {
+    const { DatabaseBootstrapService } = await import(
+      '../src/prisma/database-bootstrap.service.js'
+    );
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+
+    const bootstrapper = app.get(DatabaseBootstrapService);
+    const prisma = app.get(PrismaService);
+
+    const customersBefore = await prisma.user.count({ where: { role: 'CUSTOMER' } });
+
+    await bootstrapper.bootstrapInitialPartners();
+    await bootstrapper.bootstrapInitialPartners(); // second call must not duplicate
+
+    const customersAfter = await prisma.user.count({ where: { role: 'CUSTOMER' } });
+    expect(customersAfter).toBe(customersBefore); // zero fake customers created
+
+    const goldenBakery = await prisma.business.findFirst({
+      where: { name: 'Golden Bakery' },
+      include: { offers: true },
+    });
+    expect(goldenBakery).not.toBeNull();
+    expect(goldenBakery?.city).toBe('Tunis');
+    expect(goldenBakery?.offers).toHaveLength(4);
   });
 });
