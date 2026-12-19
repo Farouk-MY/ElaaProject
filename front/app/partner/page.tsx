@@ -17,8 +17,8 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -28,6 +28,7 @@ import { useAuth } from "@/context/auth-context";
 import { businessesApi, offersApi, reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { formatDateTimeShort, formatPickupWindow, formatTnd } from "@/lib/format";
+import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type {
   OfferItem,
   OfferStatus,
@@ -38,11 +39,31 @@ import type {
 
 type PartnerTab = "overview" | "offers" | "reservations" | "profile";
 
-export default function PartnerDashboardPage() {
+function PartnerDashboardContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const noticeParam = searchParams.get("notice");
   const { user, isLoading: authLoading, refreshUser } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<PartnerTab>("overview");
+  const [tabState, setTabState] = useState<{ noticeKey: string | null; tab: PartnerTab }>({
+    noticeKey: noticeParam,
+    tab:
+      noticeParam === "published" || noticeParam === "draft" || noticeParam === "updated"
+        ? "offers"
+        : "overview",
+  });
+  const activeTab: PartnerTab =
+    tabState.noticeKey === noticeParam
+      ? tabState.tab
+      : noticeParam === "published" || noticeParam === "draft" || noticeParam === "updated"
+        ? "offers"
+        : "overview";
+  const setActiveTab = useCallback(
+    (tab: PartnerTab) => {
+      setTabState({ noticeKey: noticeParam, tab });
+    },
+    [noticeParam],
+  );
   const [dashboard, setDashboard] = useState<PartnerDashboardResponse | null>(null);
   const [offers, setOffers] = useState<OfferItem[]>([]);
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
@@ -79,6 +100,8 @@ export default function PartnerDashboardPage() {
   const loadAll = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
+
+  useMarketplaceSync(loadAll);
 
   useEffect(() => {
     if (user?.role !== "PARTNER") return;
@@ -120,11 +143,12 @@ export default function PartnerDashboardPage() {
     setFeedback(null);
     try {
       await offersApi.updateStatus(offerId, nextStatus);
+      notifyMarketplaceChanged();
       setFeedback({
         type: "success",
         text: `Offer status updated to ${UI_COPY.offerStatus[nextStatus]}.`,
       });
-      await loadAll();
+      loadAll();
     } catch (err) {
       setFeedback({
         type: "error",
@@ -140,11 +164,12 @@ export default function PartnerDashboardPage() {
     setFeedback(null);
     try {
       await reservationsApi.updateStatus(reservationId, "PICKED_UP");
+      notifyMarketplaceChanged();
       setFeedback({
         type: "success",
         text: "Reservation confirmed as picked up.",
       });
-      await loadAll();
+      loadAll();
     } catch (err) {
       setFeedback({
         type: "error",
@@ -168,7 +193,9 @@ export default function PartnerDashboardPage() {
         description: bizDescription.trim(),
         imageUrl: bizImageUrl.trim() || null,
       });
-      await Promise.all([loadAll(), refreshUser()]);
+      notifyMarketplaceChanged();
+      loadAll();
+      await refreshUser();
       setFeedback({
         type: "success",
         text: "Business profile updated successfully.",
@@ -288,6 +315,32 @@ export default function PartnerDashboardPage() {
 
       {/* Main Content */}
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+        {noticeParam && !feedback ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#8FBF70] bg-[#E7F2DF] p-4 text-sm font-medium text-[#173F35]"
+          >
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>
+                {noticeParam === "published"
+                  ? "Offer published! It is now live on the public marketplace."
+                  : noticeParam === "draft"
+                    ? "Offer saved as a draft. Publish it anytime from the Offers tab."
+                    : "Offer updated and synced with the live marketplace."}
+              </span>
+            </div>
+            {noticeParam === "published" ? (
+              <Link
+                href="/offers"
+                className="inline-flex h-9 items-center rounded-lg bg-[#173F35] px-3.5 text-xs font-semibold text-white hover:bg-[#102D25] transition-colors"
+              >
+                View in Marketplace
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+
         {feedback ? (
           <div
             role={feedback.type === "error" ? "alert" : "status"}
@@ -891,5 +944,19 @@ export default function PartnerDashboardPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function PartnerDashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+          <DashboardSkeleton />
+        </div>
+      }
+    >
+      <PartnerDashboardContent />
+    </Suspense>
   );
 }

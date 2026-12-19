@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OfferGridSkeleton } from "@/components/ui/skeletons";
 import { offersApi } from "@/lib/api";
+import { useMarketplaceSync } from "@/lib/live-sync";
 import type { OfferItem } from "@/lib/types";
 
 export function FeaturedOffers() {
@@ -18,17 +19,17 @@ export function FeaturedOffers() {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const loadFeatured = useCallback(() => {
-    setIsLoading(true);
-    setError(null);
     setReloadNonce((n) => n + 1);
   }, []);
+
+  useMarketplaceSync(loadFeatured);
 
   useEffect(() => {
     let active = true;
     offersApi
       .listPublic({
         availableOnly: true,
-        sortBy: "discountDesc",
+        sortBy: "newest",
         limit: 6,
       })
       .then((response) => {

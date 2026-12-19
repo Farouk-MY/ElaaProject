@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { OfferGridSkeleton } from "@/components/ui/skeletons";
 import { businessesApi, offersApi, type OffersFilterParams } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
+import { useMarketplaceSync } from "@/lib/live-sync";
 import type { OfferCategory, OfferItem, PaginationMeta } from "@/lib/types";
 
 const CATEGORIES: Array<{ value: OfferCategory | ""; label: string }> = [
@@ -37,7 +38,7 @@ export function ExploreOffersClient() {
   const initialSearch = searchParams.get("search") ?? "";
   const initialCategory = (searchParams.get("category") ?? "") as OfferCategory | "";
   const initialCity = searchParams.get("city") ?? "";
-  const initialSort = (searchParams.get("sortBy") ?? "pickupSoon") as NonNullable<
+  const initialSort = (searchParams.get("sortBy") ?? "newest") as NonNullable<
     OffersFilterParams["sortBy"]
   >;
   const initialAvailableOnly = searchParams.get("availableOnly") === "true";
@@ -79,7 +80,7 @@ export function ExploreOffersClient() {
       if (next.search.trim()) sp.set("search", next.search.trim());
       if (next.category) sp.set("category", next.category);
       if (next.city.trim()) sp.set("city", next.city.trim());
-      if (next.sortBy !== "pickupSoon") sp.set("sortBy", next.sortBy);
+      if (next.sortBy !== "newest") sp.set("sortBy", next.sortBy);
       if (next.availableOnly) sp.set("availableOnly", "true");
       if (next.maxPriceMillimes) sp.set("maxPriceMillimes", next.maxPriceMillimes);
       if (next.page > 1) sp.set("page", String(next.page));
@@ -92,10 +93,10 @@ export function ExploreOffersClient() {
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const fetchOffers = useCallback(() => {
-    setIsLoading(true);
-    setError(null);
     setReloadNonce((n) => n + 1);
   }, []);
+
+  useMarketplaceSync(fetchOffers);
 
   useEffect(() => {
     let active = true;
@@ -108,7 +109,7 @@ export function ExploreOffersClient() {
         availableOnly,
         sortBy,
         page,
-        limit: 9,
+        limit: 12,
       })
       .then((res) => {
         if (active) {
@@ -171,7 +172,7 @@ export function ExploreOffersClient() {
       search: "",
       category: "",
       city: "",
-      sortBy: "pickupSoon",
+      sortBy: "newest",
       availableOnly: false,
       maxPriceMillimes: "",
       page: 1,
@@ -254,10 +255,10 @@ export function ExploreOffersClient() {
               }
               className="h-11 w-full appearance-none rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] pl-9 pr-3 text-sm font-medium text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35] cursor-pointer"
             >
+              <option value="newest">Newest posted</option>
               <option value="pickupSoon">Pickup soonest</option>
               <option value="discountDesc">Biggest discount</option>
               <option value="priceAsc">Lowest price (TND)</option>
-              <option value="newest">Newest posted</option>
             </select>
           </div>
 

@@ -96,18 +96,18 @@ function LoginFormContent() {
               <button
                 type="button"
                 onClick={() => fillDemo("amine@demo.lastcall.tn")}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
+                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
               >
-                <UserIcon className="h-4 w-4 text-[#8FBF70]" aria-hidden="true" />
-                <span>Customer: amine@demo.lastcall.tn</span>
+                <UserIcon className="h-4 w-4 shrink-0 text-[#8FBF70]" aria-hidden="true" />
+                <span>Customer: Amine Demo (amine@demo.lastcall.tn)</span>
               </button>
               <button
                 type="button"
                 onClick={() => fillDemo("bakery@demo.lastcall.tn")}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
+                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
               >
-                <Store className="h-4 w-4 text-[#F28B62]" aria-hidden="true" />
-                <span>Partner: bakery@demo.lastcall.tn</span>
+                <Store className="h-4 w-4 shrink-0 text-[#F28B62]" aria-hidden="true" />
+                <span>Partner: Golden Bakery (bakery@demo.lastcall.tn)</span>
               </button>
             </div>
           </div>

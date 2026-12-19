@@ -10,6 +10,7 @@ import { ErrorSummary, type FormErrorItem } from "@/components/ui/error-summary"
 import { OfferImage } from "@/components/ui/offer-image";
 import { ApiError, offersApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
+import { notifyMarketplaceChanged } from "@/lib/live-sync";
 import {
   calculateDiscountPercent,
   formatTnd,
@@ -180,20 +181,26 @@ export function OfferForm({
 
       if (mode === "create") {
         await offersApi.create(payload);
+        notifyMarketplaceChanged();
+        setTitle("");
+        setDescription("");
+        setImageUrl("");
+        setErrors([]);
+        setFieldErrors({});
         setSuccessMessage(
           targetStatus === "ACTIVE"
             ? "Offer published! Customers can now reserve it on the marketplace."
             : "Offer saved as a draft. You can publish it anytime from Partner Studio.",
         );
+        router.push(targetStatus === "ACTIVE" ? "/partner?notice=published" : "/partner?notice=draft");
+        router.refresh();
       } else if (initialOffer) {
         await offersApi.update(initialOffer.id, payload);
+        notifyMarketplaceChanged();
         setSuccessMessage("Offer updated successfully.");
-      }
-
-      window.setTimeout(() => {
-        router.push("/partner");
+        router.push("/partner?notice=updated");
         router.refresh();
-      }, 700);
+      }
     } catch (err) {
       const details =
         err instanceof ApiError && err.details.length > 0
@@ -340,7 +347,7 @@ export function OfferForm({
                 className="font-mono-tabular h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               <p className="text-[11px] text-[#4E5C53] font-mono-tabular">
-                {originalMillimes.toLocaleString()} millimes
+                {originalMillimes.toLocaleString("en-US")} millimes
               </p>
               {fieldErrors["offer-original-price"] ? (
                 <p id="offer-original-price-error" className="text-xs font-medium text-[#B91C1C]">
@@ -373,7 +380,7 @@ export function OfferForm({
                 className="font-mono-tabular h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               <p className="text-[11px] text-[#173F35] font-mono-tabular">
-                {discountedMillimes.toLocaleString()} millimes
+                {discountedMillimes.toLocaleString("en-US")} millimes
                 {previewDiscount > 0 ? ` • -${previewDiscount}% off` : ""}
               </p>
               {fieldErrors["offer-discounted-price"] ? (

@@ -24,6 +24,7 @@ import { useAuth } from "@/context/auth-context";
 import { ApiError, offersApi, reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { formatPickupWindow, formatTnd } from "@/lib/format";
+import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type { OfferItem, ReservationItem } from "@/lib/types";
 
 export function OfferDetailClient({ offerId }: { offerId: string }) {
@@ -44,6 +45,8 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
   const loadOffer = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
+
+  useMarketplaceSync(loadOffer);
 
   useEffect(() => {
     let active = true;
@@ -85,7 +88,8 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
     try {
       const { reservation } = await reservationsApi.create(offer.id, quantity);
       setConfirmedReservation(reservation);
-      await loadOffer();
+      notifyMarketplaceChanged();
+      loadOffer();
     } catch (err) {
       setReserveError(
         err instanceof Error ? err.message : "Could not complete your reservation.",

@@ -25,6 +25,7 @@ import { useAuth } from "@/context/auth-context";
 import { reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { formatDateTimeShort, formatPickupWindow, formatTnd } from "@/lib/format";
+import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type { ReservationItem } from "@/lib/types";
 
 export default function CustomerDashboardPage() {
@@ -53,6 +54,8 @@ export default function CustomerDashboardPage() {
   const loadReservations = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
+
+  useMarketplaceSync(loadReservations);
 
   useEffect(() => {
     if (user?.role !== "CUSTOMER") return;
@@ -84,11 +87,12 @@ export default function CustomerDashboardPage() {
     try {
       await reservationsApi.updateStatus(reservationId, "CANCELLED");
       setConfirmCancelId(null);
+      notifyMarketplaceChanged();
       setFeedback({
         type: "success",
         text: "Reservation cancelled. The reserved baskets have been released back to the marketplace.",
       });
-      await loadReservations();
+      loadReservations();
     } catch (err) {
       setFeedback({
         type: "error",

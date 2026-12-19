@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { Suspense } from "react";
 import { FeaturedOffers } from "@/components/offers/featured-offers";
+import { HeroLiveStats } from "@/components/offers/hero-live-stats";
 import { HeroSearch } from "@/components/offers/hero-search";
 import { Badge } from "@/components/ui/badge";
 import { OfferGridSkeleton } from "@/components/ui/skeletons";
@@ -83,20 +84,17 @@ export default function HomePage() {
                   />
                 </div>
 
-                <div className="mt-5 grid grid-cols-3 gap-3">
-                  <div className="rounded-2xl bg-white/10 p-3.5">
-                    <p className="font-mono-tabular text-xl font-bold text-[#8FBF70]">-55%</p>
-                    <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Avg. basket savings</p>
-                  </div>
-                  <div className="rounded-2xl bg-white/10 p-3.5">
-                    <p className="font-mono-tabular text-xl font-bold text-[#F28B62]">0 TND</p>
-                    <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Online booking fee</p>
-                  </div>
-                  <div className="rounded-2xl bg-white/10 p-3.5">
-                    <p className="font-mono-tabular text-xl font-bold text-white">Local</p>
-                    <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Verified partners</p>
-                  </div>
-                </div>
+                <Suspense
+                  fallback={
+                    <div className="mt-5 grid grid-cols-3 gap-3">
+                      <div className="h-[66px] rounded-2xl bg-white/10 animate-pulse" />
+                      <div className="h-[66px] rounded-2xl bg-white/10 animate-pulse" />
+                      <div className="h-[66px] rounded-2xl bg-white/10 animate-pulse" />
+                    </div>
+                  }
+                >
+                  <HeroLiveStats />
+                </Suspense>
               </div>
             </div>
           </div>
