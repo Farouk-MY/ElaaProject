@@ -1,0 +1,116 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Role } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsDefined,
+  IsEmail,
+  IsIn,
+  IsString,
+  IsUrl,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+export class RegisterBusinessDto {
+  @ApiProperty({ example: 'Boulangerie Carthage' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(2, { message: 'Business name must be at least 2 characters' })
+  @MaxLength(120)
+  name: string;
+
+  @ApiProperty({ example: 'Artisanal sourdough bakery offering evening pastry boxes.' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(10, { message: 'Business description must be at least 10 characters' })
+  @MaxLength(1000)
+  description: string;
+
+  @ApiProperty({ example: '+216 71 234 567' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(6, { message: 'Business phone must be at least 6 characters' })
+  @MaxLength(30)
+  phone: string;
+
+  @ApiProperty({ example: '15 Avenue Habib Bourguiba, La Marsa' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(5, { message: 'Business address must be at least 5 characters' })
+  @MaxLength(200)
+  address: string;
+
+  @ApiProperty({ example: 'Tunis' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(2, { message: 'City must be at least 2 characters' })
+  @MaxLength(80)
+  city: string;
+
+  @ApiPropertyOptional({ example: 'https://images.unsplash.com/photo-1509440159596-0249088772ff' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === '' ? undefined : trimString({ value }),
+  )
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUrl({ require_protocol: true }, { message: 'Business image URL must be a valid http/https URL' })
+  @MaxLength(500)
+  imageUrl?: string;
+}
+
+export class RegisterDto {
+  @ApiProperty({ example: 'Amine' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(2, { message: 'First name must be at least 2 characters' })
+  @MaxLength(60)
+  firstName: string;
+
+  @ApiProperty({ example: 'Ben Salem' })
+  @Transform(trimString)
+  @IsString()
+  @MinLength(2, { message: 'Last name must be at least 2 characters' })
+  @MaxLength(60)
+  lastName: string;
+
+  @ApiProperty({ example: 'amine@example.tn' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsEmail({}, { message: 'Please provide a valid email address' })
+  @MaxLength(160)
+  email: string;
+
+  @ApiProperty({ example: 'StrongPass123!', minLength: 8 })
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  @MaxLength(128)
+  password: string;
+
+  @ApiPropertyOptional({ example: '+216 22 410 330' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && value.trim() === '' ? undefined : trimString({ value }),
+  )
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @MinLength(6, { message: 'Phone number must be at least 6 characters' })
+  @MaxLength(30)
+  phone?: string;
+
+  @ApiProperty({ enum: [Role.CUSTOMER, Role.PARTNER], default: Role.CUSTOMER })
+  @IsIn([Role.CUSTOMER, Role.PARTNER], {
+    message: 'Role must be either CUSTOMER or PARTNER',
+  })
+  role: Role;
+
+  @ApiPropertyOptional({ type: RegisterBusinessDto })
+  @ValidateIf((dto: RegisterDto) => dto.role === Role.PARTNER)
+  @IsDefined({ message: 'Business profile details are required for partner registration' })
+  @ValidateNested()
+  @Type(() => RegisterBusinessDto)
+  business?: RegisterBusinessDto;
+}
