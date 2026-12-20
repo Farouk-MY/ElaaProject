@@ -48,19 +48,19 @@ export class CreateOfferDto {
   @IsImageSource({ message: 'Offer image must be a valid URL or uploaded image file' })
   imageUrl?: string;
 
-  @ApiProperty({ example: 18500, description: 'Original price in Tunisian millimes (1 TND = 1000)' })
+  @ApiProperty({ example: 18500, description: 'Original price in Turkish kuruş (1 ₺ = 100 kuruş)' })
   @Type(() => Number)
-  @IsInt({ message: 'Original price must be an integer in millimes' })
-  @Min(100, { message: 'Original price must be at least 100 millimes (0.100 TND)' })
+  @IsInt({ message: 'Original price must be an integer in kuruş' })
+  @Min(100, { message: 'Original price must be at least 100 kuruş (₺1.00)' })
   @Max(10_000_000)
-  originalPriceMillimes: number;
+  originalPriceKurus: number;
 
-  @ApiProperty({ example: 7500, description: 'Discounted price in Tunisian millimes (must be < original)' })
+  @ApiProperty({ example: 7500, description: 'Discounted price in Turkish kuruş (must be < original)' })
   @Type(() => Number)
-  @IsInt({ message: 'Discounted price must be an integer in millimes' })
-  @Min(100, { message: 'Discounted price must be at least 100 millimes (0.100 TND)' })
+  @IsInt({ message: 'Discounted price must be an integer in kuruş' })
+  @Min(100, { message: 'Discounted price must be at least 100 kuruş (₺1.00)' })
   @Max(10_000_000)
-  discountedPriceMillimes: number;
+  discountedPriceKurus: number;
 
   @ApiProperty({ example: 10 })
   @Type(() => Number)

@@ -53,7 +53,7 @@ export class UpdateOfferDto {
   @IsInt()
   @Min(100)
   @Max(10_000_000)
-  originalPriceMillimes?: number;
+  originalPriceKurus?: number;
 
   @ApiPropertyOptional({ example: 8000 })
   @ValidateIf((_, value) => value !== undefined)
@@ -61,7 +61,7 @@ export class UpdateOfferDto {
   @IsInt()
   @Min(100)
   @Max(10_000_000)
-  discountedPriceMillimes?: number;
+  discountedPriceKurus?: number;
 
   @ApiPropertyOptional({ example: 12 })
   @ValidateIf((_, value) => value !== undefined)

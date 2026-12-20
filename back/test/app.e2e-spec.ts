@@ -101,7 +101,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({
         firstName: 'Bad',
         lastName: 'Actor',
-        email: 'admin@example.tn',
+        email: 'admin@example.com.tr',
         password: 'StrongPassword123!',
         role: 'ADMIN',
       })
@@ -113,16 +113,16 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({
         firstName: 'Youssef',
         lastName: 'Gharbi',
-        email: 'partner-a@lastcall.tn',
+        email: 'partner-a@lastcall.com.tr',
         password: 'StrongPassword123!',
-        phone: '+216 71 740 112',
+        phone: '+90 212 245 11 20',
         role: 'PARTNER',
         business: {
-          name: 'Boulangerie Carthage',
-          description: 'Artisanal sourdough and butter croissant bakery in La Marsa.',
-          phone: '+216 71 740 112',
-          address: '14 Avenue Habib Bourguiba, La Marsa',
-          city: 'Tunis',
+          name: 'Kadıköy Simit Fırını',
+          description: 'Artisanal sourdough and butter croissant bakery in Kadıköy.',
+          phone: '+90 212 245 11 20',
+          address: 'İstiklal Caddesi No:14, Beyoğlu',
+          city: 'Istanbul',
         },
       })
       .expect(201);
@@ -131,7 +131,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     expect(partnerACookie).toContain('lastcall_token=');
     expect(partnerAReg.headers['set-cookie'][0]).toContain('HttpOnly');
     expect(partnerAReg.body.user.role).toBe('PARTNER');
-    expect(partnerAReg.body.user.business.name).toBe('Boulangerie Carthage');
+    expect(partnerAReg.body.user.business.name).toBe('Kadıköy Simit Fırını');
     expect(partnerAReg.body.user.passwordHash).toBeUndefined();
 
     // Duplicate email -> 409
@@ -140,7 +140,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({
         firstName: 'Dup',
         lastName: 'User',
-        email: 'partner-a@lastcall.tn',
+        email: 'partner-a@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'CUSTOMER',
       })
@@ -152,15 +152,15 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({
         firstName: 'Meriem',
         lastName: 'Jaziri',
-        email: 'partner-b@lastcall.tn',
+        email: 'partner-b@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'PARTNER',
         business: {
-          name: 'Sousse Sweets',
-          description: 'Traditional pastries and almond sweets in Sousse.',
-          phone: '+216 73 241 889',
+          name: 'Alsancak Tatlıcısı',
+          description: 'Traditional pastries and baklava in Izmir.',
+          phone: '+90 232 241 88 90',
           address: '82 Boulevard 14 Janvier',
-          city: 'Sousse',
+          city: 'Izmir',
         },
       })
       .expect(201);
@@ -170,9 +170,9 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const customerAReg = await request(server)
       .post('/api/v1/auth/register')
       .send({
-        firstName: 'Amine',
+        firstName: 'Elif',
         lastName: 'Ben Salem',
-        email: 'customer-a@lastcall.tn',
+        email: 'customer-a@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'CUSTOMER',
       })
@@ -184,7 +184,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({
         firstName: 'Salma',
         lastName: 'Trabelsi',
-        email: 'customer-b@lastcall.tn',
+        email: 'customer-b@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'CUSTOMER',
       })
@@ -194,20 +194,20 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     // Login wrong password -> 401; correct password -> 200; /me -> 200
     await request(server)
       .post('/api/v1/auth/login')
-      .send({ email: 'customer-a@lastcall.tn', password: 'WrongPassword!' })
+      .send({ email: 'customer-a@lastcall.com.tr', password: 'WrongPassword!' })
       .expect(401);
 
     const loginRes = await request(server)
       .post('/api/v1/auth/login')
-      .send({ email: 'customer-a@lastcall.tn', password: 'StrongPassword123!' })
+      .send({ email: 'customer-a@lastcall.com.tr', password: 'StrongPassword123!' })
       .expect(200);
-    expect(loginRes.body.user.email).toBe('customer-a@lastcall.tn');
+    expect(loginRes.body.user.email).toBe('customer-a@lastcall.com.tr');
 
     const meRes = await request(server)
       .get('/api/v1/auth/me')
       .set('Cookie', customerACookie)
       .expect(200);
-    expect(meRes.body.user.email).toBe('customer-a@lastcall.tn');
+    expect(meRes.body.user.email).toBe('customer-a@lastcall.com.tr');
 
     // 5. Customer blocked from partner endpoints (403)
     const startIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -220,8 +220,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         title: 'Unauthorized Offer',
         description: 'Customers must not be able to create offers.',
         category: 'BAKERY',
-        originalPriceMillimes: 10000,
-        discountedPriceMillimes: 5000,
+        originalPriceKurus: 10000,
+        discountedPriceKurus: 5000,
         totalQuantity: 5,
         pickupStartAt: startIso,
         pickupEndAt: endIso,
@@ -241,8 +241,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         title: 'Bad Price Offer',
         description: 'Discounted price is higher than original price.',
         category: 'BAKERY',
-        originalPriceMillimes: 10000,
-        discountedPriceMillimes: 11000,
+        originalPriceKurus: 10000,
+        discountedPriceKurus: 11000,
         totalQuantity: 5,
         pickupStartAt: startIso,
         pickupEndAt: endIso,
@@ -256,8 +256,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         title: 'Bad Time Window',
         description: 'Pickup start time is after pickup end time.',
         category: 'BAKERY',
-        originalPriceMillimes: 10000,
-        discountedPriceMillimes: 4500,
+        originalPriceKurus: 10000,
+        discountedPriceKurus: 4500,
         totalQuantity: 5,
         pickupStartAt: endIso,
         pickupEndAt: startIso,
@@ -275,8 +275,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         description: 'Six golden croissants and two brioche rolls baked today.',
         category: 'BAKERY',
         imageUrl: tinyUploadedPng,
-        originalPriceMillimes: 18000,
-        discountedPriceMillimes: 7500,
+        originalPriceKurus: 18000,
+        discountedPriceKurus: 7500,
         totalQuantity: 5,
         pickupStartAt: startIso,
         pickupEndAt: endIso,
@@ -321,7 +321,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
 
     // Public listing finds it via search, category, and city
     const searchRes = await request(server)
-      .get('/api/v1/offers?search=Croissant&category=BAKERY&city=Tunis')
+      .get('/api/v1/offers?search=Croissant&category=BAKERY&city=Istanbul')
       .expect(200);
     expect(searchRes.body.items).toHaveLength(1);
     expect(searchRes.body.items[0].id).toBe(offerId);
@@ -334,7 +334,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .expect(201);
 
     const reservation1Id = reserve1.body.reservation.id as string;
-    expect(reserve1.body.reservation.totalPriceMillimes).toBe(22500);
+    expect(reserve1.body.reservation.totalPriceKurus).toBe(22500);
     expect(reserve1.body.reservation.pickupCode).toMatch(/^LC-/);
 
     const afterReserve1 = await request(server).get(`/api/v1/offers/${offerId}`).expect(200);
@@ -437,7 +437,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     expect(dashRes.body.stats.activeOffers).toBe(1);
     expect(dashRes.body.stats.availableSurplusUnits).toBe(3);
     expect(dashRes.body.stats.completedPickups).toBe(1);
-    expect(dashRes.body.stats.realizedRevenueMillimes).toBe(7500);
+    expect(dashRes.body.stats.realizedRevenueKurus).toBe(7500);
 
     // Logout clears cookie
     const logoutRes = await request(server).post('/api/v1/auth/logout').expect(200);
@@ -461,12 +461,12 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const customersAfter = await prisma.user.count({ where: { role: 'CUSTOMER' } });
     expect(customersAfter).toBe(customersBefore); // zero fake customers created
 
-    const goldenBakery = await prisma.business.findFirst({
-      where: { name: 'Golden Bakery' },
+    const altinFirin = await prisma.business.findFirst({
+      where: { name: 'Altın Fırın' },
       include: { offers: true },
     });
-    expect(goldenBakery).not.toBeNull();
-    expect(goldenBakery?.city).toBe('Tunis');
-    expect(goldenBakery?.offers).toHaveLength(4);
+    expect(altinFirin).not.toBeNull();
+    expect(altinFirin?.city).toBe('Istanbul');
+    expect(altinFirin?.offers).toHaveLength(4);
   });
 });

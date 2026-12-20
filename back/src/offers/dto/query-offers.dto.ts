@@ -42,12 +42,12 @@ export class QueryOffersDto {
   @MaxLength(80)
   city?: string;
 
-  @ApiPropertyOptional({ description: 'Maximum discounted price in millimes' })
+  @ApiPropertyOptional({ description: 'Maximum discounted price in kuruş' })
   @ValidateIf((_, value) => value !== undefined && value !== '')
   @Type(() => Number)
   @IsInt()
   @Min(100)
-  maxPriceMillimes?: number;
+  maxPriceKurus?: number;
 
   @ApiPropertyOptional({ description: 'Show only offers with availableQuantity > 0', default: false })
   @Transform(({ value }: { value: unknown }) => {

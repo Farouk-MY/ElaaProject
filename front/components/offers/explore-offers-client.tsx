@@ -42,7 +42,7 @@ export function ExploreOffersClient() {
     OffersFilterParams["sortBy"]
   >;
   const initialAvailableOnly = searchParams.get("availableOnly") === "true";
-  const initialMaxPrice = searchParams.get("maxPriceMillimes") ?? "";
+  const initialMaxPrice = searchParams.get("maxPriceKurus") ?? "";
   const initialPage = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
 
   const [searchInput, setSearchInput] = useState(initialSearch);
@@ -50,7 +50,7 @@ export function ExploreOffersClient() {
   const [category, setCategory] = useState<OfferCategory | "">(initialCategory);
   const [sortBy, setSortBy] = useState<NonNullable<OffersFilterParams["sortBy"]>>(initialSort);
   const [availableOnly, setAvailableOnly] = useState(initialAvailableOnly);
-  const [maxPriceMillimes, setMaxPriceMillimes] = useState(initialMaxPrice);
+  const [maxPriceKurus, setMaxPriceKurus] = useState(initialMaxPrice);
   const [page, setPage] = useState(initialPage);
 
   const [cities, setCities] = useState<string[]>([]);
@@ -73,7 +73,7 @@ export function ExploreOffersClient() {
       city: string;
       sortBy: NonNullable<OffersFilterParams["sortBy"]>;
       availableOnly: boolean;
-      maxPriceMillimes: string;
+      maxPriceKurus: string;
       page: number;
     }) => {
       const sp = new URLSearchParams();
@@ -82,7 +82,7 @@ export function ExploreOffersClient() {
       if (next.city.trim()) sp.set("city", next.city.trim());
       if (next.sortBy !== "newest") sp.set("sortBy", next.sortBy);
       if (next.availableOnly) sp.set("availableOnly", "true");
-      if (next.maxPriceMillimes) sp.set("maxPriceMillimes", next.maxPriceMillimes);
+      if (next.maxPriceKurus) sp.set("maxPriceKurus", next.maxPriceKurus);
       if (next.page > 1) sp.set("page", String(next.page));
       const qs = sp.toString();
       router.replace(`/offers${qs ? `?${qs}` : ""}`, { scroll: false });
@@ -105,7 +105,7 @@ export function ExploreOffersClient() {
         search: searchInput.trim() || undefined,
         category: category || undefined,
         city: cityInput.trim() || undefined,
-        maxPriceMillimes: maxPriceMillimes ? Number(maxPriceMillimes) : undefined,
+        maxPriceKurus: maxPriceKurus ? Number(maxPriceKurus) : undefined,
         availableOnly,
         sortBy,
         page,
@@ -129,7 +129,7 @@ export function ExploreOffersClient() {
     return () => {
       active = false;
     };
-  }, [searchInput, category, cityInput, maxPriceMillimes, availableOnly, sortBy, page, reloadNonce]);
+  }, [searchInput, category, cityInput, maxPriceKurus, availableOnly, sortBy, page, reloadNonce]);
 
   function applyFilters(
     overrides: Partial<{
@@ -138,7 +138,7 @@ export function ExploreOffersClient() {
       city: string;
       sortBy: NonNullable<OffersFilterParams["sortBy"]>;
       availableOnly: boolean;
-      maxPriceMillimes: string;
+      maxPriceKurus: string;
       page: number;
     }>,
   ) {
@@ -148,7 +148,7 @@ export function ExploreOffersClient() {
       city: overrides.city ?? cityInput,
       sortBy: overrides.sortBy ?? sortBy,
       availableOnly: overrides.availableOnly ?? availableOnly,
-      maxPriceMillimes: overrides.maxPriceMillimes ?? maxPriceMillimes,
+      maxPriceKurus: overrides.maxPriceKurus ?? maxPriceKurus,
       page: overrides.page ?? 1,
     };
 
@@ -157,7 +157,7 @@ export function ExploreOffersClient() {
     setCityInput(next.city);
     setSortBy(next.sortBy);
     setAvailableOnly(next.availableOnly);
-    setMaxPriceMillimes(next.maxPriceMillimes);
+    setMaxPriceKurus(next.maxPriceKurus);
     setPage(next.page);
     syncUrl(next);
   }
@@ -174,13 +174,13 @@ export function ExploreOffersClient() {
       city: "",
       sortBy: "newest",
       availableOnly: false,
-      maxPriceMillimes: "",
+      maxPriceKurus: "",
       page: 1,
     });
   }
 
   const hasActiveFilters = Boolean(
-    searchInput || category || cityInput || availableOnly || maxPriceMillimes,
+    searchInput || category || cityInput || availableOnly || maxPriceKurus,
   );
 
   return (
@@ -226,7 +226,7 @@ export function ExploreOffersClient() {
               type="text"
               value={cityInput}
               onChange={(e) => applyFilters({ city: e.target.value, page: 1 })}
-              placeholder="All locations (Tunis, Sousse...)"
+              placeholder="All locations (Istanbul, Izmir...)"
               className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] pl-10 pr-4 text-sm text-[#202923] placeholder:text-[#4E5C53]/80 focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
             />
             <datalist id="lastcall-cities-list">
@@ -258,7 +258,7 @@ export function ExploreOffersClient() {
               <option value="newest">Newest posted</option>
               <option value="pickupSoon">Pickup soonest</option>
               <option value="discountDesc">Biggest discount</option>
-              <option value="priceAsc">Lowest price (TND)</option>
+              <option value="priceAsc">Lowest price (₺)</option>
             </select>
           </div>
 
@@ -300,14 +300,14 @@ export function ExploreOffersClient() {
               </label>
               <select
                 id="explore-max-price"
-                value={maxPriceMillimes}
-                onChange={(e) => applyFilters({ maxPriceMillimes: e.target.value, page: 1 })}
+                value={maxPriceKurus}
+                onChange={(e) => applyFilters({ maxPriceKurus: e.target.value, page: 1 })}
                 className="h-9 rounded-lg border border-[#DCD9CC] bg-[#F8F6EF] px-2.5 text-xs font-semibold text-[#202923] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               >
                 <option value="">Any price</option>
-                <option value="8000">Up to 8.000 TND</option>
-                <option value="12000">Up to 12.000 TND</option>
-                <option value="20000">Up to 20.000 TND</option>
+                <option value="15000">Up to ₺150</option>
+                <option value="25000">Up to ₺250</option>
+                <option value="40000">Up to ₺400</option>
               </select>
             </div>
 

@@ -19,7 +19,7 @@ export function Footer() {
             </p>
             <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium text-[#E7F2DF]">
               <MapPin className="h-3.5 w-3.5 text-[#8FBF70]" aria-hidden="true" />
-              <span>Serving local kitchens across Tunisia • Pay at pickup in TND</span>
+              <span>Serving local kitchens across Turkey • Pay at pickup in Turkish Lira</span>
             </div>
           </div>
 
@@ -92,7 +92,7 @@ export function Footer() {
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-white/15 pt-6 text-xs text-[#E7F2DF]/70 sm:flex-row sm:items-center">
           <p>LastCall Food Surplus Marketplace — Built for local food waste reduction.</p>
-          <p>Prices displayed in Tunisian Dinars (TND), stored accurately in millimes.</p>
+          <p>Prices displayed in Turkish Lira (₺ TRY), stored accurately in kuruş.</p>
         </div>
       </div>
     </footer>

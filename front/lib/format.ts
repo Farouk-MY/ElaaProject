@@ -1,29 +1,35 @@
-export function formatTnd(millimes: number): string {
-  const safeValue = Number.isFinite(millimes) ? millimes : 0;
-  return `${(safeValue / 1000).toFixed(3)} TND`;
+/** Turkish Lira amounts are stored as integer kuruş (1 ₺ = 100 kuruş). */
+const tryFormatter = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatTry(kurus: number): string {
+  const safeValue = Number.isFinite(kurus) ? kurus : 0;
+  return `₺${tryFormatter.format(safeValue / 100)}`;
 }
 
-export function millimesToTndInput(millimes: number): string {
-  return (millimes / 1000).toFixed(3);
+export function kurusToTryInput(kurus: number): string {
+  return (kurus / 100).toFixed(2);
 }
 
-export function tndInputToMillimes(raw: string): number {
+export function tryInputToKurus(raw: string): number {
   const normalized = raw.replace(",", ".").trim();
   const parsed = Number.parseFloat(normalized);
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return 0;
   }
-  return Math.round(parsed * 1000);
+  return Math.round(parsed * 100);
 }
 
 export function calculateDiscountPercent(
-  originalMillimes: number,
-  discountedMillimes: number,
+  originalKurus: number,
+  discountedKurus: number,
 ): number {
-  if (originalMillimes <= 0 || discountedMillimes >= originalMillimes) {
+  if (originalKurus <= 0 || discountedKurus >= originalKurus) {
     return 0;
   }
-  return Math.round(((originalMillimes - discountedMillimes) / originalMillimes) * 100);
+  return Math.round(((originalKurus - discountedKurus) / originalKurus) * 100);
 }
 
 export function formatPickupWindow(startIso: string, endIso: string): string {

@@ -45,8 +45,8 @@ export class OffersService {
       status: OfferStatus.ACTIVE,
       pickupEndAt: { gt: now },
       ...(query.category ? { category: query.category } : {}),
-      ...(query.maxPriceMillimes !== undefined
-        ? { discountedPriceMillimes: { lte: query.maxPriceMillimes } }
+      ...(query.maxPriceKurus !== undefined
+        ? { discountedPriceKurus: { lte: query.maxPriceKurus } }
         : {}),
       ...(query.availableOnly ? { availableQuantity: { gt: 0 } } : {}),
       ...(query.city
@@ -80,7 +80,7 @@ export class OffersService {
 
       const sorted = allMatching
         .map((offer) => this.formatOffer(offer, now))
-        .sort((a, b) => b.discountPercent - a.discountPercent || a.discountedPriceMillimes - b.discountedPriceMillimes);
+        .sort((a, b) => b.discountPercent - a.discountPercent || a.discountedPriceKurus - b.discountedPriceKurus);
 
       const total = sorted.length;
       const items = sorted.slice(skip, skip + limit);
@@ -93,7 +93,7 @@ export class OffersService {
 
     const orderBy: Prisma.OfferOrderByWithRelationInput =
       sortBy === 'priceAsc'
-        ? { discountedPriceMillimes: 'asc' }
+        ? { discountedPriceKurus: 'asc' }
         : sortBy === 'newest'
           ? { createdAt: 'desc' }
           : { pickupStartAt: 'asc' };
@@ -179,7 +179,7 @@ export class OffersService {
     const pickupEndAt = new Date(dto.pickupEndAt);
     const now = new Date();
 
-    this.validatePricing(dto.originalPriceMillimes, dto.discountedPriceMillimes);
+    this.validatePricing(dto.originalPriceKurus, dto.discountedPriceKurus);
     this.validatePickupWindow(pickupStartAt, pickupEndAt, now);
 
     const status = dto.status ?? OfferStatus.ACTIVE;
@@ -191,8 +191,8 @@ export class OffersService {
         description: dto.description,
         category: dto.category,
         imageUrl: dto.imageUrl ?? null,
-        originalPriceMillimes: dto.originalPriceMillimes,
-        discountedPriceMillimes: dto.discountedPriceMillimes,
+        originalPriceKurus: dto.originalPriceKurus,
+        discountedPriceKurus: dto.discountedPriceKurus,
         totalQuantity: dto.totalQuantity,
         availableQuantity: dto.totalQuantity,
         pickupStartAt,
@@ -207,7 +207,7 @@ export class OffersService {
       businessId: business.id,
       status: created.status,
       totalQuantity: created.totalQuantity,
-      discountedPriceMillimes: created.discountedPriceMillimes,
+      discountedPriceKurus: created.discountedPriceKurus,
     });
 
     return {
@@ -232,8 +232,8 @@ export class OffersService {
         throw new ForbiddenException('You can only modify offers belonging to your own business');
       }
 
-      const nextOriginalPrice = dto.originalPriceMillimes ?? existing.originalPriceMillimes;
-      const nextDiscountedPrice = dto.discountedPriceMillimes ?? existing.discountedPriceMillimes;
+      const nextOriginalPrice = dto.originalPriceKurus ?? existing.originalPriceKurus;
+      const nextDiscountedPrice = dto.discountedPriceKurus ?? existing.discountedPriceKurus;
       this.validatePricing(nextOriginalPrice, nextDiscountedPrice);
 
       const nextPickupStart = dto.pickupStartAt ? new Date(dto.pickupStartAt) : existing.pickupStartAt;
@@ -266,8 +266,8 @@ export class OffersService {
           ...(dto.description !== undefined ? { description: dto.description } : {}),
           ...(dto.category !== undefined ? { category: dto.category } : {}),
           ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
-          originalPriceMillimes: nextOriginalPrice,
-          discountedPriceMillimes: nextDiscountedPrice,
+          originalPriceKurus: nextOriginalPrice,
+          discountedPriceKurus: nextDiscountedPrice,
           ...(dto.totalQuantity !== undefined
             ? {
                 totalQuantity: dto.totalQuantity,
@@ -336,11 +336,11 @@ export class OffersService {
     };
   }
 
-  validatePricing(originalPriceMillimes: number, discountedPriceMillimes: number): void {
-    if (originalPriceMillimes <= 0 || discountedPriceMillimes <= 0) {
-      throw new BadRequestException('Prices must be positive integer millime values');
+  validatePricing(originalPriceKurus: number, discountedPriceKurus: number): void {
+    if (originalPriceKurus <= 0 || discountedPriceKurus <= 0) {
+      throw new BadRequestException('Prices must be positive integer kuruş values');
     }
-    if (discountedPriceMillimes >= originalPriceMillimes) {
+    if (discountedPriceKurus >= originalPriceKurus) {
       throw new BadRequestException('Discounted price must be lower than the original price');
     }
   }
@@ -371,8 +371,8 @@ export class OffersService {
 
   private formatOffer(offer: OfferWithBusiness, now: Date) {
     const discountPercent = Math.round(
-      ((offer.originalPriceMillimes - offer.discountedPriceMillimes) /
-        offer.originalPriceMillimes) *
+      ((offer.originalPriceKurus - offer.discountedPriceKurus) /
+        offer.originalPriceKurus) *
         100,
     );
     const isExpired = offer.pickupEndAt <= now;

@@ -28,7 +28,7 @@ import { DashboardSkeleton } from "@/components/ui/skeletons";
 import { useAuth } from "@/context/auth-context";
 import { businessesApi, offersApi, reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
-import { formatDateTimeShort, formatPickupWindow, formatTnd } from "@/lib/format";
+import { formatDateTimeShort, formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type {
   OfferItem,
@@ -243,7 +243,7 @@ function PartnerDashboardContent() {
           <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#8FBF70]">
-                {dashboard?.business.city ?? user.business?.city ?? "Tunisia"} • Partner Operations
+                {dashboard?.business.city ?? user.business?.city ?? "Turkey"} • Partner Operations
               </p>
               <h1 className="mt-1 font-display text-3xl text-white">
                 {dashboard?.business.name ?? user.business?.name ?? UI_COPY.dashboard.partnerTitle}
@@ -424,10 +424,10 @@ function PartnerDashboardContent() {
                       <TrendingUp className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
                     </div>
                     <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#173F35]">
-                      {formatTnd(stats.realizedRevenueMillimes)}
+                      {formatTry(stats.realizedRevenueKurus)}
                     </p>
                     <p className="mt-1 text-xs text-[#4E5C53]">
-                      +{formatTnd(stats.pendingRevenueMillimes)} pending pickup
+                      +{formatTry(stats.pendingRevenueKurus)} pending pickup
                     </p>
                   </div>
                 </section>
@@ -488,7 +488,7 @@ function PartnerDashboardContent() {
 
                           <div className="flex items-center gap-4">
                             <span className="font-mono-tabular text-sm font-bold text-[#173F35]">
-                              {formatTnd(item.totalPriceMillimes)}
+                              {formatTry(item.totalPriceKurus)}
                             </span>
                             {item.status === "RESERVED" ? (
                               <Button
@@ -618,10 +618,10 @@ function PartnerDashboardContent() {
 
                                 <div className="text-left sm:text-right">
                                   <span className="font-mono-tabular block text-xs text-[#4E5C53] line-through">
-                                    {formatTnd(offer.originalPriceMillimes)}
+                                    {formatTry(offer.originalPriceKurus)}
                                   </span>
                                   <span className="font-mono-tabular text-lg font-bold text-[#173F35]">
-                                    {formatTnd(offer.discountedPriceMillimes)}
+                                    {formatTry(offer.discountedPriceKurus)}
                                   </span>
                                 </div>
                               </div>
@@ -798,7 +798,7 @@ function PartnerDashboardContent() {
                                 Collect at counter
                               </span>
                               <span className="font-mono-tabular text-base font-bold text-[#173F35]">
-                                {formatTnd(res.totalPriceMillimes)}
+                                {formatTry(res.totalPriceKurus)}
                               </span>
                             </div>
 

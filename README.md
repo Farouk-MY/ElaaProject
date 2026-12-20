@@ -9,9 +9,9 @@
 
 > **Save good food. Pay less. Support local kitchens.**
 >
-> **LastCall** is a full-stack food surplus marketplace built for Tunisia that connects local bakeries, cafés, restaurants, pâtisseries, and grocers with customers who want to rescue fresh unsold food at **40–65% off** instead of letting it go to waste.
+> **LastCall** is a full-stack food surplus marketplace built for Turkey that connects local bakeries, cafés, restaurants, pâtisseries, and grocers with customers who want to rescue fresh unsold food at **40–65% off** instead of letting it go to waste.
 
-Customers reserve surplus baskets online with **zero booking fees**, receive an instant unique pickup code (`LC-XXXXXX`), and pay directly in **Tunisian Dinars (TND)** at the counter during the scheduled pickup window. Every offer, inventory count, business profile, and reservation is stored in **PostgreSQL** via **Prisma ORM** and served live through the **NestJS REST API**.
+Customers reserve surplus baskets online with **zero booking fees**, receive an instant unique pickup code (`LC-XXXXXX`), and pay directly in **Turkish Lira (₺ TRY)** at the counter during the scheduled pickup window. Every offer, inventory count, business profile, and reservation is stored in **PostgreSQL** via **Prisma ORM** and served live through the **NestJS REST API**.
 
 ---
 
@@ -23,12 +23,12 @@ Live hero metrics (`Live avg. savings`, `Active offers now`, `Local partners`), 
 ![LastCall Public Homepage](docs/screenshots/01-homepage.png)
 
 ### 2. Explore Surplus Food Marketplace (`/offers`)
-Real-time discovery powered by `GET /api/v1/offers` with search, category filter chips (`Bakery`, `Meals`, `Pastries`, `Groceries`, `Other`), location filtering, maximum TND price cap, in-stock filter, sorting, and pagination.
+Real-time discovery powered by `GET /api/v1/offers` with search, category filter chips (`Bakery`, `Meals`, `Pastries`, `Groceries`, `Other`), location filtering, maximum TRY (₺) price cap, in-stock filter, sorting, and pagination.
 
 ![LastCall Explore Surplus Offers](docs/screenshots/05-explore-marketplace.png)
 
 ### 3. Offer Details & Instant Reservation (`/offers/[id]`)
-Full offer breakdown, partner business profile, exact TND discount calculation, pickup time window, live basket availability, quantity selector, and instant `LC-XXXXXX` pickup code confirmation.
+Full offer breakdown, partner business profile, exact TRY (₺) discount calculation, pickup time window, live basket availability, quantity selector, and instant `LC-XXXXXX` pickup code confirmation.
 
 ![LastCall Offer Details](docs/screenshots/06-offer-details.png)
 
@@ -38,17 +38,17 @@ HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` 
 ![LastCall Login Page](docs/screenshots/02-login-demo.png)
 
 ### 5. Customer Dashboard — Active Pickup Codes & History (`/dashboard`)
-Overview metrics (active pickups, collected orders, estimated TND saved), copyable monospace pickup codes, self-service cancellation with automatic stock restoration, and order history.
+Overview metrics (active pickups, collected orders, estimated TRY (₺) saved), copyable monospace pickup codes, self-service cancellation with automatic stock restoration, and order history.
 
 ![LastCall Customer Dashboard](docs/screenshots/07-customer-dashboard.png)
 
 ### 6. Partner Studio — Live Offers & Operations (`/partner`)
-Dedicated deep-forest business management interface for partners to publish, edit, pause, or archive offers, track recovered TND revenue, verify customer pickup codes, and manage their business profile.
+Dedicated deep-forest business management interface for partners to publish, edit, pause, or archive offers, track recovered TRY (₺) revenue, verify customer pickup codes, and manage their business profile.
 
 ![LastCall Partner Studio](docs/screenshots/04-partner-studio.png)
 
 ### 7. Create & Edit Surplus Offers (`/partner/offers/new`)
-Guided offer creation form with **direct PC image upload** (client-side optimized) or image URL input, live TND-to-millimes conversion, automatic discount calculation, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
+Guided offer creation form with **direct PC image upload** (client-side optimized) or image URL input, live TRY-to-kuruş conversion (`1 ₺ = 100 kuruş`), automatic discount calculation, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
 
 ![LastCall Create Surplus Offer](docs/screenshots/03-create-offer.png)
 
@@ -70,16 +70,16 @@ Instead of relying on an external `seed.mjs` script file, LastCall runs **idempo
 
 | Business Name | City | Partner Email | Category Highlights |
 |---------------|------|---------------|---------------------|
-| **Golden Bakery** | Tunis | `bakery@demo.lastcall.tn` | *Croissant & Pastry Box* (`6.500 TND`), *Fresh Bread Bundle* (`4.000 TND`), *Mixed Bakery Surprise Box* (`8.500 TND`), *Evening Pastry Selection* (`9.500 TND`) |
-| **Dar El Medina Kitchen** | Tunis | `kitchen@demo.lastcall.tn` | *Chef Mediterranean Evening Meal Box* (`11.500 TND`), *Warm Tunisian Pasta & Mezze Dinner Pack* (`9.500 TND`) |
-| **Pâtisserie Jasmin & Pistache** | Sousse | `patisserie@demo.lastcall.tn` | *Pistachio Tart & Fine Pastry Tasting Box* (`10.500 TND`), *Almond & Orange Blossom Sweet Coffret* (`13.500 TND`) |
-| **Primeur Carthage Bio Market** | Tunis | `market@demo.lastcall.tn` | *Cap Bon Seasonal Produce Rescue Crate* (`9.000 TND`), *Artisan Cheese & Deli Surprise Bag* (`14.000 TND`) |
+| **Altın Fırın** | Istanbul | `bakery@demo.lastcall.com.tr` | *Simit & Poğaça Morning Box* (`₺130.00`), *Village Bread & Pide Bundle* (`₺90.00`), *Mixed Bakery Surprise Box* (`₺165.00`), *Evening Pastry Selection* (`₺145.00`) |
+| **Karaköy Ev Yemekleri** | Istanbul | `kitchen@demo.lastcall.com.tr` | *Home-Style Dinner Box* (`₺210.00`), *Mantı & Meze Evening Pack* (`₺190.00`) |
+| **Alsancak Baklava & Tatlı Evi** | Izmir | `patisserie@demo.lastcall.com.tr` | *Pistachio Baklava Tasting Box (500 g)* (`₺250.00`), *Künefe & Sütlaç Dessert Duo* (`₺155.00`) |
+| **Anadolu Organik Pazar** | Ankara | `market@demo.lastcall.com.tr` | *Seasonal Produce Rescue Crate (4 kg)* (`₺130.00`), *Ezine Cheese, Olives & Deli Surprise Bag* (`₺195.00`) |
 
 ### Recommended Live Walkthrough
 
 1. **Create your own Customer account**: Open http://localhost:3000/register, select **Customer Account**, register, browse all SQL-bootstrapped partner offers on `/offers`, reserve a basket to receive an instant `LC-XXXXXX` pickup code, and manage or cancel it on `/dashboard`.
-2. **Create your own Partner business & upload your own food offers**: Open http://localhost:3000/register?role=PARTNER, register your own bakery/restaurant with an uploaded storefront image from your PC, open **Partner Studio** (`/partner`), and click **Create Surplus Offer** to publish your own custom dish with your own image, title, TND price, quantity, and pickup window.
-3. **Or sign into an existing bootstrapped Partner**: Use `/login` to test `bakery@demo.lastcall.tn` (`Golden Bakery`) with `DemoPass123!` and inspect incoming customer reservations and pickup confirmations.
+2. **Create your own Partner business & upload your own food offers**: Open http://localhost:3000/register?role=PARTNER, register your own bakery/restaurant with an uploaded storefront image from your PC, open **Partner Studio** (`/partner`), and click **Create Surplus Offer** to publish your own custom dish with your own image, title, TRY (₺) price, quantity, and pickup window.
+3. **Or sign into an existing bootstrapped Partner**: Use `/login` to test `bakery@demo.lastcall.com.tr` (`Altın Fırın`) with `DemoPass123!` and inspect incoming customer reservations and pickup confirmations.
 
 ---
 
@@ -95,7 +95,7 @@ flowchart LR
     Browser -- "HTTP / UI (localhost:3000)" --> Front
     Browser -- "REST API + HttpOnly Cookie\n(localhost:3001/api/v1)" --> Back
     Front -- "Internal SSR Calls\n(http://backend:3001)" --> Back
-    Back -- "Prisma Transactions\n(millimes & atomic stock)" --> DB
+    Back -- "Prisma Transactions\n(kuruş & atomic stock)" --> DB
 ```
 
 ### Technology Stack
@@ -125,12 +125,13 @@ project/
 │   ├── app/                        # /, /offers, /offers/[id], /login, /register, /dashboard, /partner/*
 │   ├── components/                 # Layout, UI primitives, offers, reservations, live hero stats
 │   ├── context/                    # AuthProvider (HttpOnly cookie session state)
-│   ├── lib/                        # API client, live sync bus, centralized copy, TND formatters, types
+│   ├── lib/                        # API client, live sync bus, centralized copy, TRY formatters, types
 │   ├── Dockerfile
 │   └── package.json
 ├── back/                           # NestJS 12 REST API backend
 │   ├── prisma/
 │   │   ├── schema.prisma           # User, Business, Offer, Reservation models & enums
+│   │   ├── initial-partners.json   # Initial partner businesses & offers loaded by DatabaseBootstrapService
 │   │   └── migrations/             # Committed SQL migrations
 │   ├── scripts/
 │   │   └── local-pg.mjs            # Optional local embedded PostgreSQL 17 helper
@@ -173,7 +174,7 @@ docker compose up --build -d
 On startup, the backend container automatically:
 1. Waits until `lastcall-postgres` reports `healthy`.
 2. Applies committed Prisma migrations (`npx prisma migrate deploy`).
-3. Starts the NestJS API on port `3001`, where `DatabaseBootstrapService` runs idempotent SQL (`INSERT ... ON CONFLICT DO NOTHING`) to ensure initial partner businesses and offers exist in PostgreSQL (without creating fake customers or overwriting user data), followed by the Next.js frontend on port `3000`.
+3. Starts the NestJS API on port `3001`, where `DatabaseBootstrapService` reads `back/prisma/initial-partners.json` and runs idempotent SQL (`INSERT ... ON CONFLICT DO NOTHING`) to ensure initial partner businesses and offers exist in PostgreSQL (without creating fake customers or overwriting user data), followed by the Next.js frontend on port `3000`.
 
 ### 3. Access the Running Application
 | Service | URL |
@@ -267,7 +268,7 @@ Interactive OpenAPI documentation is served at **http://localhost:3001/api/docs*
 | `GET` | `/api/v1/businesses/cities` | Public | List cities with registered partner businesses |
 | `GET` | `/api/v1/businesses/me` | `PARTNER` | Business profile, overview KPIs & recent reservations |
 | `PATCH` | `/api/v1/businesses/me` | `PARTNER` | Update partner business profile |
-| `GET` | `/api/v1/offers` | Public | Paginated discovery (`search`, `category`, `city`, `maxPriceMillimes`, `availableOnly`, `sortBy`) |
+| `GET` | `/api/v1/offers` | Public | Paginated discovery (`search`, `category`, `city`, `maxPriceKurus`, `availableOnly`, `sortBy`) |
 | `GET` | `/api/v1/offers/partner/me` | `PARTNER` | List all offers owned by the partner's business |
 | `GET` | `/api/v1/offers/:id` | Public | Offer details (drafts restricted to owning partner) |
 | `POST` | `/api/v1/offers` | `PARTNER` | Create a new surplus offer (`ACTIVE` or `DRAFT`) |
@@ -286,7 +287,7 @@ Interactive OpenAPI documentation is served at **http://localhost:3001/api/docs*
 ```bash
 cd back
 npm run lint        # Oxlint type-aware static analysis
-npm test            # Vitest unit tests (PasswordService, OffersService, ReservationsService)
+npm test            # Vitest unit tests (PasswordService, OffersService, ReservationsService, DatabaseBootstrapService, IsImageSource)
 npm run test:e2e    # Full Supertest + real PostgreSQL 17 integration & 5-way concurrency test suite
 npm run build       # Production TypeScript / NestJS build
 ```

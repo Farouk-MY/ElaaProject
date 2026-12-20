@@ -24,7 +24,7 @@ import { DashboardSkeleton } from "@/components/ui/skeletons";
 import { useAuth } from "@/context/auth-context";
 import { reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
-import { formatDateTimeShort, formatPickupWindow, formatTnd } from "@/lib/format";
+import { formatDateTimeShort, formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type { ReservationItem } from "@/lib/types";
 
@@ -115,12 +115,12 @@ export default function CustomerDashboardPage() {
   const historyReservations = reservations.filter((r) => r.status !== "RESERVED");
   const completedReservations = reservations.filter((r) => r.status === "PICKED_UP");
 
-  const totalSavedMillimes = reservations
+  const totalSavedKurus = reservations
     .filter((r) => r.status !== "CANCELLED")
     .reduce(
       (sum, r) =>
         sum +
-        Math.max(0, r.offer.originalPriceMillimes - r.offer.discountedPriceMillimes) * r.quantity,
+        Math.max(0, r.offer.originalPriceKurus - r.offer.discountedPriceKurus) * r.quantity,
       0,
     );
 
@@ -196,7 +196,7 @@ export default function CustomerDashboardPage() {
             <Sparkles className="h-4 w-4 text-[#C84B20]" aria-hidden="true" />
           </div>
           <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#173F35]">
-            {formatTnd(totalSavedMillimes)}
+            {formatTry(totalSavedKurus)}
           </p>
           <p className="mt-1 text-xs text-[#4E5C53]">Saved vs original retail prices</p>
         </div>
@@ -230,7 +230,7 @@ export default function CustomerDashboardPage() {
         <EmptyState
           icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
           title="No reservations yet"
-          description="Explore fresh surplus bread, meals, and pastry boxes from local Tunisian businesses and reserve your first basket."
+          description="Explore fresh surplus bread, meals, and pastry boxes from local Turkish businesses and reserve your first basket."
           action={
             <Link
               href="/offers"
@@ -305,7 +305,7 @@ export default function CustomerDashboardPage() {
                                 Pay at pickup
                               </p>
                               <p className="font-mono-tabular text-xl font-bold text-[#173F35]">
-                                {formatTnd(res.totalPriceMillimes)}
+                                {formatTry(res.totalPriceKurus)}
                               </p>
                             </div>
                           </div>
@@ -413,7 +413,7 @@ export default function CustomerDashboardPage() {
                       </div>
 
                       <div className="font-mono-tabular text-base font-bold text-[#173F35]">
-                        {formatTnd(res.totalPriceMillimes)}
+                        {formatTry(res.totalPriceKurus)}
                       </div>
                     </div>
                   ))}

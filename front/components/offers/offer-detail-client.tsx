@@ -23,7 +23,7 @@ import { OfferImage } from "@/components/ui/offer-image";
 import { useAuth } from "@/context/auth-context";
 import { ApiError, offersApi, reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
-import { formatPickupWindow, formatTnd } from "@/lib/format";
+import { formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import type { OfferItem, ReservationItem } from "@/lib/types";
 
@@ -139,8 +139,8 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
   }
 
   const isOwnerPartner = Boolean(user?.role === "PARTNER" && user.business?.id === offer.businessId);
-  const savingsPerUnit = offer.originalPriceMillimes - offer.discountedPriceMillimes;
-  const totalDue = offer.discountedPriceMillimes * quantity;
+  const savingsPerUnit = offer.originalPriceKurus - offer.discountedPriceKurus;
+  const totalDue = offer.discountedPriceKurus * quantity;
   const totalSavings = savingsPerUnit * quantity;
 
   const unavailableReason =
@@ -180,7 +180,7 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
                 <p className="text-sm text-[#202923]">
                   Show your pickup code at <strong>{offer.business.name}</strong> and pay{" "}
                   <strong className="font-mono-tabular">
-                    {formatTnd(confirmedReservation.totalPriceMillimes)}
+                    {formatTry(confirmedReservation.totalPriceKurus)}
                   </strong>{" "}
                   directly at pickup.
                 </p>
@@ -275,10 +275,10 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
                 </p>
                 <div className="mt-1 flex items-baseline gap-2.5">
                   <span className="font-mono-tabular text-3xl font-bold text-[#173F35]">
-                    {formatTnd(offer.discountedPriceMillimes)}
+                    {formatTry(offer.discountedPriceKurus)}
                   </span>
                   <span className="font-mono-tabular text-sm text-[#4E5C53] line-through">
-                    {formatTnd(offer.originalPriceMillimes)}
+                    {formatTry(offer.originalPriceKurus)}
                   </span>
                 </div>
               </div>
@@ -385,16 +385,16 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
                 <div className="rounded-xl border border-[#EFECE1] bg-[#F8F6EF]/70 p-4 space-y-2 text-sm">
                   <div className="flex items-center justify-between text-[#4E5C53]">
                     <span>
-                      {quantity} × {formatTnd(offer.discountedPriceMillimes)}
+                      {quantity} × {formatTry(offer.discountedPriceKurus)}
                     </span>
                     <span className="font-mono-tabular font-semibold text-[#202923]">
-                      {formatTnd(totalDue)}
+                      {formatTry(totalDue)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-[#173F35]">
                     <span>You save vs retail</span>
                     <span className="font-mono-tabular font-semibold">
-                      {formatTnd(totalSavings)}
+                      {formatTry(totalSavings)}
                     </span>
                   </div>
                 </div>
@@ -417,13 +417,13 @@ export function OfferDetailClient({ offerId }: { offerId: string }) {
                   {submitting
                     ? "Locking in your basket..."
                     : user
-                      ? `Reserve ${quantity} basket${quantity > 1 ? "s" : ""} • ${formatTnd(totalDue)}`
+                      ? `Reserve ${quantity} basket${quantity > 1 ? "s" : ""} • ${formatTry(totalDue)}`
                       : "Sign in to reserve this basket"}
                 </Button>
 
                 <div className="flex items-center justify-center gap-2 text-xs text-[#4E5C53]">
                   <ShieldCheck className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
-                  <span>Pay directly in TND at pickup • Free cancellation before window ends</span>
+                  <span>Pay directly in Turkish Lira at pickup • Free cancellation before window ends</span>
                 </div>
               </div>
             )}

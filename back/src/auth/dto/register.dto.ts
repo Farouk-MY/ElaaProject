@@ -17,7 +17,7 @@ const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class RegisterBusinessDto {
-  @ApiProperty({ example: 'Boulangerie Carthage' })
+  @ApiProperty({ example: 'Kadıköy Simit Fırını' })
   @Transform(trimString)
   @IsString()
   @MinLength(2, { message: 'Business name must be at least 2 characters' })
@@ -31,21 +31,21 @@ export class RegisterBusinessDto {
   @MaxLength(1000)
   description: string;
 
-  @ApiProperty({ example: '+216 71 234 567' })
+  @ApiProperty({ example: '+90 212 234 56 70' })
   @Transform(trimString)
   @IsString()
   @MinLength(6, { message: 'Business phone must be at least 6 characters' })
   @MaxLength(30)
   phone: string;
 
-  @ApiProperty({ example: '15 Avenue Habib Bourguiba, La Marsa' })
+  @ApiProperty({ example: 'Bağdat Caddesi No:15, Kadıköy' })
   @Transform(trimString)
   @IsString()
   @MinLength(5, { message: 'Business address must be at least 5 characters' })
   @MaxLength(200)
   address: string;
 
-  @ApiProperty({ example: 'Tunis' })
+  @ApiProperty({ example: 'Istanbul' })
   @Transform(trimString)
   @IsString()
   @MinLength(2, { message: 'City must be at least 2 characters' })
@@ -65,7 +65,7 @@ export class RegisterBusinessDto {
 }
 
 export class RegisterDto {
-  @ApiProperty({ example: 'Amine' })
+  @ApiProperty({ example: 'Elif' })
   @Transform(trimString)
   @IsString()
   @MinLength(2, { message: 'First name must be at least 2 characters' })
@@ -79,7 +79,7 @@ export class RegisterDto {
   @MaxLength(60)
   lastName: string;
 
-  @ApiProperty({ example: 'amine@example.tn' })
+  @ApiProperty({ example: 'elif@example.com.tr' })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
@@ -93,7 +93,7 @@ export class RegisterDto {
   @MaxLength(128)
   password: string;
 
-  @ApiPropertyOptional({ example: '+216 22 410 330' })
+  @ApiPropertyOptional({ example: '+90 532 410 33 00' })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' && value.trim() === '' ? undefined : trimString({ value }),
   )

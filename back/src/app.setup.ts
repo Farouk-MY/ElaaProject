@@ -45,7 +45,7 @@ export function configureApp(app: INestApplication): void {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('LastCall API')
     .setDescription(
-      'REST API for LastCall — Local food surplus marketplace connecting food businesses with customers. All prices are stored in Tunisian millimes (1 TND = 1000 millimes).',
+      'REST API for LastCall — Local food surplus marketplace connecting food businesses with customers. All prices are stored in Turkish kuruş (1 ₺ = 100 kuruş).',
     )
     .setVersion('1.0')
     .addCookieAuth(AUTH_COOKIE_NAME, {

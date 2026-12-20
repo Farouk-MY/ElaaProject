@@ -14,9 +14,9 @@ import { UI_COPY } from "@/lib/copy";
 import { notifyMarketplaceChanged } from "@/lib/live-sync";
 import {
   calculateDiscountPercent,
-  formatTnd,
-  millimesToTndInput,
-  tndInputToMillimes,
+  formatTry,
+  kurusToTryInput,
+  tryInputToKurus,
   toDatetimeLocalValue,
 } from "@/lib/format";
 import type { OfferCategory, OfferItem } from "@/lib/types";
@@ -62,11 +62,11 @@ export function OfferForm({
   const [description, setDescription] = useState(initialOffer?.description ?? "");
   const [category, setCategory] = useState<OfferCategory>(initialOffer?.category ?? "BAKERY");
   const [imageUrl, setImageUrl] = useState(initialOffer?.imageUrl ?? "");
-  const [originalPriceTnd, setOriginalPriceTnd] = useState(
-    initialOffer ? millimesToTndInput(initialOffer.originalPriceMillimes) : "18.000",
+  const [originalPriceTry, setOriginalPriceTry] = useState(
+    initialOffer ? kurusToTryInput(initialOffer.originalPriceKurus) : "450.00",
   );
-  const [discountedPriceTnd, setDiscountedPriceTnd] = useState(
-    initialOffer ? millimesToTndInput(initialOffer.discountedPriceMillimes) : "7.500",
+  const [discountedPriceTry, setDiscountedPriceTry] = useState(
+    initialOffer ? kurusToTryInput(initialOffer.discountedPriceKurus) : "180.00",
   );
   const [totalQuantity, setTotalQuantity] = useState(
     initialOffer ? String(initialOffer.totalQuantity) : "8",
@@ -95,9 +95,9 @@ export function OfferForm({
     return () => window.clearTimeout(timer);
   }, [mode]);
 
-  const originalMillimes = tndInputToMillimes(originalPriceTnd);
-  const discountedMillimes = tndInputToMillimes(discountedPriceTnd);
-  const previewDiscount = calculateDiscountPercent(originalMillimes, discountedMillimes);
+  const originalKurus = tryInputToKurus(originalPriceTry);
+  const discountedKurus = tryInputToKurus(discountedPriceTry);
+  const previewDiscount = calculateDiscountPercent(originalKurus, discountedKurus);
   const reservedAlready = initialOffer
     ? Math.max(0, initialOffer.totalQuantity - initialOffer.availableQuantity)
     : 0;
@@ -117,12 +117,12 @@ export function OfferForm({
     if (description.trim().length < 10) {
       addErr("offer-description", "Description must be at least 10 characters.");
     }
-    if (originalMillimes < 100) {
-      addErr("offer-original-price", "Original price must be at least 0.100 TND.");
+    if (originalKurus < 100) {
+      addErr("offer-original-price", "Original price must be at least ₺1.00.");
     }
-    if (discountedMillimes < 100) {
-      addErr("offer-discounted-price", "Discounted price must be at least 0.100 TND.");
-    } else if (originalMillimes >= 100 && discountedMillimes >= originalMillimes) {
+    if (discountedKurus < 100) {
+      addErr("offer-discounted-price", "Discounted price must be at least ₺1.00.");
+    } else if (originalKurus >= 100 && discountedKurus >= originalKurus) {
       addErr(
         "offer-discounted-price",
         "Discounted price must be strictly lower than the original price.",
@@ -176,8 +176,8 @@ export function OfferForm({
         description: description.trim(),
         category,
         imageUrl: imageUrl.trim() || undefined,
-        originalPriceMillimes: originalMillimes,
-        discountedPriceMillimes: discountedMillimes,
+        originalPriceKurus: originalKurus,
+        discountedPriceKurus: discountedKurus,
         totalQuantity: parsedQty,
         pickupStartAt: startDate.toISOString(),
         pickupEndAt: endDate.toISOString(),
@@ -237,7 +237,7 @@ export function OfferForm({
             {mode === "create" ? "Create a surplus food offer" : "Edit surplus offer"}
           </h1>
           <p className="mt-1 text-sm text-[#4E5C53]">
-            Enter prices in Tunisian Dinars (TND). Amounts are stored precisely in millimes.
+            Enter prices in Turkish Lira (₺ TRY). Amounts are stored precisely in kuruş.
           </p>
         </div>
       </div>
@@ -274,7 +274,7 @@ export function OfferForm({
                 onChange={(e) => setTitle(e.target.value)}
                 aria-invalid={Boolean(fieldErrors["offer-title"])}
                 aria-describedby={fieldErrors["offer-title"] ? "offer-title-error" : undefined}
-                placeholder="e.g. Evening Viennoiserie & Croissant Box"
+                placeholder="e.g. Evening Simit & Poğaça Box"
                 className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               {fieldErrors["offer-title"] ? (
@@ -335,16 +335,16 @@ export function OfferForm({
                 htmlFor="offer-original-price"
                 className="block text-sm font-semibold text-[#202923]"
               >
-                Original price (TND) <span className="text-[#B91C1C]">*</span>
+                Original price (₺) <span className="text-[#B91C1C]">*</span>
               </label>
               <input
                 id="offer-original-price"
                 type="number"
-                step="0.100"
-                min="0.100"
+                step="0.01"
+                min="1.00"
                 required
-                value={originalPriceTnd}
-                onChange={(e) => setOriginalPriceTnd(e.target.value)}
+                value={originalPriceTry}
+                onChange={(e) => setOriginalPriceTry(e.target.value)}
                 aria-invalid={Boolean(fieldErrors["offer-original-price"])}
                 aria-describedby={
                   fieldErrors["offer-original-price"] ? "offer-original-price-error" : undefined
@@ -352,7 +352,7 @@ export function OfferForm({
                 className="font-mono-tabular h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               <p className="text-[11px] text-[#4E5C53] font-mono-tabular">
-                {originalMillimes.toLocaleString("en-US")} millimes
+                {originalKurus.toLocaleString("en-US")} kuruş
               </p>
               {fieldErrors["offer-original-price"] ? (
                 <p id="offer-original-price-error" className="text-xs font-medium text-[#B91C1C]">
@@ -366,16 +366,16 @@ export function OfferForm({
                 htmlFor="offer-discounted-price"
                 className="block text-sm font-semibold text-[#202923]"
               >
-                Discounted price (TND) <span className="text-[#B91C1C]">*</span>
+                Discounted price (₺) <span className="text-[#B91C1C]">*</span>
               </label>
               <input
                 id="offer-discounted-price"
                 type="number"
-                step="0.100"
-                min="0.100"
+                step="0.01"
+                min="1.00"
                 required
-                value={discountedPriceTnd}
-                onChange={(e) => setDiscountedPriceTnd(e.target.value)}
+                value={discountedPriceTry}
+                onChange={(e) => setDiscountedPriceTry(e.target.value)}
                 aria-invalid={Boolean(fieldErrors["offer-discounted-price"])}
                 aria-describedby={
                   fieldErrors["offer-discounted-price"]
@@ -385,7 +385,7 @@ export function OfferForm({
                 className="font-mono-tabular h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               <p className="text-[11px] text-[#173F35] font-mono-tabular">
-                {discountedMillimes.toLocaleString("en-US")} millimes
+                {discountedKurus.toLocaleString("en-US")} kuruş
                 {previewDiscount > 0 ? ` • -${previewDiscount}% off` : ""}
               </p>
               {fieldErrors["offer-discounted-price"] ? (
@@ -560,10 +560,10 @@ export function OfferForm({
               <div className="flex items-end justify-between border-t border-[#EFECE1] pt-3">
                 <div>
                   <span className="font-mono-tabular block text-xs text-[#4E5C53] line-through">
-                    {formatTnd(originalMillimes)}
+                    {formatTry(originalKurus)}
                   </span>
                   <span className="font-mono-tabular text-lg font-bold text-[#173F35]">
-                    {formatTnd(discountedMillimes)}
+                    {formatTry(discountedKurus)}
                   </span>
                 </div>
                 <Badge tone="fresh">{totalQuantity || "0"} baskets</Badge>

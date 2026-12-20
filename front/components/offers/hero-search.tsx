@@ -59,7 +59,7 @@ export function HeroSearch() {
           type="text"
           value={city}
           onChange={(e) => setCity(e.target.value)}
-          placeholder="City (e.g. Tunis)"
+          placeholder="City (e.g. Istanbul)"
           className="h-12 w-full rounded-xl bg-[#F8F6EF] sm:bg-transparent pl-10 pr-3 text-sm text-[#202923] placeholder:text-[#4E5C53]/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
         />
       </div>

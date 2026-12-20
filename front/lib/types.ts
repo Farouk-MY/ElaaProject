@@ -39,8 +39,8 @@ export interface OfferItem {
   description: string;
   category: OfferCategory;
   imageUrl: string | null;
-  originalPriceMillimes: number;
-  discountedPriceMillimes: number;
+  originalPriceKurus: number;
+  discountedPriceKurus: number;
   totalQuantity: number;
   availableQuantity: number;
   pickupStartAt: string;
@@ -82,7 +82,7 @@ export interface ReservationItem {
   customerId: string;
   offerId: string;
   quantity: number;
-  totalPriceMillimes: number;
+  totalPriceKurus: number;
   pickupCode: string;
   status: ReservationStatus;
   pickedUpAt: string | null;
@@ -96,8 +96,8 @@ export interface ReservationItem {
     description: string;
     category: OfferCategory;
     imageUrl: string | null;
-    originalPriceMillimes: number;
-    discountedPriceMillimes: number;
+    originalPriceKurus: number;
+    discountedPriceKurus: number;
     pickupStartAt: string;
     pickupEndAt: string;
     status: OfferStatus;
@@ -123,8 +123,8 @@ export interface PartnerDashboardStats {
   completedPickups: number;
   cancelledReservations: number;
   rescuedUnits: number;
-  realizedRevenueMillimes: number;
-  pendingRevenueMillimes: number;
+  realizedRevenueKurus: number;
+  pendingRevenueKurus: number;
 }
 
 export interface PartnerDashboardResponse {
@@ -133,7 +133,7 @@ export interface PartnerDashboardResponse {
   recentReservations: Array<{
     id: string;
     quantity: number;
-    totalPriceMillimes: number;
+    totalPriceKurus: number;
     pickupCode: string;
     status: ReservationStatus;
     createdAt: string;

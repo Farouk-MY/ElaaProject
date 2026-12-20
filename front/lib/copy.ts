@@ -5,7 +5,7 @@ export const UI_COPY = {
     name: "LastCall",
     tagline: "Save good food. Pay less. Support local kitchens.",
     description:
-      "LastCall connects neighborhood bakeries, cafes, restaurants, and grocers across Tunisia with customers rescuing fresh surplus food at up to 60% off.",
+      "LastCall connects neighborhood bakeries, cafes, restaurants, and grocers across Turkey with customers rescuing fresh surplus food at up to 60% off.",
   },
   nav: {
     explore: "Explore Offers",
@@ -21,7 +21,7 @@ export const UI_COPY = {
   categories: {
     BAKERY: {
       label: "Bakery",
-      subtitle: "Sourdough, croissants & warm loaves",
+      subtitle: "Simit, village bread & warm loaves",
     },
     MEALS: {
       label: "Meals",
@@ -29,7 +29,7 @@ export const UI_COPY = {
     },
     PASTRIES: {
       label: "Pastries",
-      subtitle: "Tarts, éclairs & fine Tunisian sweets",
+      subtitle: "Baklava, künefe & fine Turkish sweets",
     },
     GROCERIES: {
       label: "Groceries",
@@ -52,11 +52,11 @@ export const UI_COPY = {
     CANCELLED: "Cancelled",
   } satisfies Record<ReservationStatus, string>,
   home: {
-    badge: "Tunis • Sousse • Local Food Rescue",
+    badge: "Istanbul • Izmir • Local Food Rescue",
     heroTitle: "Fresh local surplus, rescued before closing time.",
     heroSubtitle:
-      "Reserve unsold artisan bread, prepared meals, pastries, and market baskets from neighborhood food spots at 40–60% off—then pay directly at pickup in TND.",
-    searchPlaceholder: "Search croissants, couscous, bakery name...",
+      "Reserve unsold artisan bread, prepared meals, pastries, and market baskets from neighborhood food spots at 40–60% off—then pay directly at pickup in Turkish Lira.",
+    searchPlaceholder: "Search simit, baklava, mantı, bakery name...",
     searchCta: "Find Offers",
     featuredHeading: "Fresh on LastCall right now",
     featuredSubheading: "Live surplus baskets posted by partner businesses ready for collection.",
@@ -66,7 +66,7 @@ export const UI_COPY = {
         number: "01",
         title: "Local spots post daily surplus",
         description:
-          "Bakeries, restaurants, and grocers list unsold portions with discounted TND prices and a clear pickup window.",
+          "Bakeries, restaurants, and grocers list unsold portions with discounted lira prices and a clear pickup window.",
       },
       {
         number: "02",
@@ -78,7 +78,7 @@ export const UI_COPY = {
         number: "03",
         title: "Collect & pay at the counter",
         description:
-          "Show your pickup code during the collection window, pay the business directly in TND, and enjoy quality food saved from waste.",
+          "Show your pickup code during the collection window, pay the business directly in Turkish Lira, and enjoy quality food saved from waste.",
       },
     ],
     partnerBannerTitle: "Own a bakery, café, restaurant, or market?",
@@ -88,7 +88,7 @@ export const UI_COPY = {
   },
   explore: {
     title: "Explore surplus food offers",
-    subtitle: "Discover active discounted baskets available for pickup today across Tunisia.",
+    subtitle: "Discover active discounted baskets available for pickup today across Turkey.",
     emptyTitle: "No surplus offers match your filters",
     emptyBody:
       "Try clearing your search terms or switching categories to explore other neighborhood kitchens.",

@@ -89,17 +89,17 @@ export class BusinessesService {
     let pendingPickups = 0;
     let completedPickups = 0;
     let cancelledReservations = 0;
-    let realizedRevenueMillimes = 0;
-    let pendingRevenueMillimes = 0;
+    let realizedRevenueKurus = 0;
+    let pendingRevenueKurus = 0;
     let rescuedUnits = 0;
 
     for (const reservation of reservations) {
       if (reservation.status === ReservationStatus.RESERVED) {
         pendingPickups += 1;
-        pendingRevenueMillimes += reservation.totalPriceMillimes;
+        pendingRevenueKurus += reservation.totalPriceKurus;
       } else if (reservation.status === ReservationStatus.PICKED_UP) {
         completedPickups += 1;
-        realizedRevenueMillimes += reservation.totalPriceMillimes;
+        realizedRevenueKurus += reservation.totalPriceKurus;
         rescuedUnits += reservation.quantity;
       } else if (reservation.status === ReservationStatus.CANCELLED) {
         cancelledReservations += 1;
@@ -119,8 +119,8 @@ export class BusinessesService {
         completedPickups,
         cancelledReservations,
         rescuedUnits,
-        realizedRevenueMillimes,
-        pendingRevenueMillimes,
+        realizedRevenueKurus,
+        pendingRevenueKurus,
       },
       recentReservations: reservations.slice(0, 6),
     };

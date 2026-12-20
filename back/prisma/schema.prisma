@@ -74,8 +74,8 @@ model Offer {
   description             String
   category                OfferCategory
   imageUrl                String?
-  originalPriceMillimes   Int
-  discountedPriceMillimes Int
+  originalPriceKurus   Int
+  discountedPriceKurus Int
   totalQuantity           Int
   availableQuantity       Int
   pickupStartAt           DateTime
@@ -96,7 +96,7 @@ model Reservation {
   offerId            String
   offer              Offer             @relation(fields: [offerId], references: [id], onDelete: Cascade)
   quantity           Int
-  totalPriceMillimes Int
+  totalPriceKurus Int
   pickupCode         String            @unique
   status             ReservationStatus @default(RESERVED)
   pickedUpAt         DateTime?

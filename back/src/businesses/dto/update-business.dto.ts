@@ -23,7 +23,7 @@ export class UpdateBusinessDto {
   @MaxLength(1000)
   description?: string;
 
-  @ApiPropertyOptional({ example: '+216 71 740 112' })
+  @ApiPropertyOptional({ example: '+90 212 245 11 20' })
   @Transform(trimString)
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
@@ -31,7 +31,7 @@ export class UpdateBusinessDto {
   @MaxLength(30)
   phone?: string;
 
-  @ApiPropertyOptional({ example: '14 Avenue Habib Bourguiba, La Marsa' })
+  @ApiPropertyOptional({ example: 'İstiklal Caddesi No:14, Beyoğlu' })
   @Transform(trimString)
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
@@ -39,7 +39,7 @@ export class UpdateBusinessDto {
   @MaxLength(200)
   address?: string;
 
-  @ApiPropertyOptional({ example: 'Tunis' })
+  @ApiPropertyOptional({ example: 'Istanbul' })
   @Transform(trimString)
   @ValidateIf((_, value) => value !== undefined)
   @IsString()

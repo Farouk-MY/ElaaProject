@@ -1,6 +1,6 @@
 # Design System Master File — LastCall
 
-> **Source of Truth:** Generated with `/ui-ux-pro-max` and refined for the LastCall Tunisian Food Surplus Marketplace brand palette and WCAG 2.2 AA contrast rules.
+> **Source of Truth:** Generated with `/ui-ux-pro-max` and refined for the LastCall Turkish Food Surplus Marketplace brand palette and WCAG 2.2 AA contrast rules.
 
 ---
 
@@ -34,7 +34,7 @@
 
 - **Display / Editorial Headings:** `Calistoga` (400) — Warm editorial serif for hero headlines and section H2s.
 - **UI & Body:** `Plus Jakarta Sans` (400, 500, 600, 700) — Crisp geometric legibility for forms, cards, and navigation.
-- **Data / Monospace:** `JetBrains Mono` (400, 500, 600, 700) — Tabular TND pricing (`8.500 TND`), discount tags (`-55%`), pickup codes (`LC-7K4M9P`), and pickup time windows.
+- **Data / Monospace:** `JetBrains Mono` (400, 500, 600, 700) — Tabular TRY pricing (`₺165.00`), discount tags (`-55%`), pickup codes (`LC-7K4M9P`), and pickup time windows.
 
 ---
 

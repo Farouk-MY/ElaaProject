@@ -31,7 +31,7 @@ function RegisterFormContent() {
 
   // Partner business profile fields
   const [businessName, setBusinessName] = useState("");
-  const [businessCity, setBusinessCity] = useState("Tunis");
+  const [businessCity, setBusinessCity] = useState("Istanbul");
   const [businessAddress, setBusinessAddress] = useState("");
   const [businessPhone, setBusinessPhone] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
@@ -266,7 +266,7 @@ function RegisterFormContent() {
                   onChange={(e) => setEmail(e.target.value)}
                   aria-invalid={Boolean(fieldErrors["reg-email"])}
                   aria-describedby={fieldErrors["reg-email"] ? "reg-email-err" : undefined}
-                  placeholder="name@example.tn"
+                  placeholder="name@example.com.tr"
                   className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                 />
                 {fieldErrors["reg-email"] ? (
@@ -286,7 +286,7 @@ function RegisterFormContent() {
                   autoComplete="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+216 22 000 000"
+                  placeholder="+90 532 000 00 00"
                   className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                 />
               </div>
@@ -403,7 +403,7 @@ function RegisterFormContent() {
                     onChange={(e) => setBusinessCity(e.target.value)}
                     aria-invalid={Boolean(fieldErrors["biz-city"])}
                     aria-describedby={fieldErrors["biz-city"] ? "biz-city-err" : undefined}
-                    placeholder="Tunis, Sousse, Sfax..."
+                    placeholder="Istanbul, Izmir, Ankara..."
                     className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                   />
                   {fieldErrors["biz-city"] ? (
@@ -427,7 +427,7 @@ function RegisterFormContent() {
                     onChange={(e) => setBusinessAddress(e.target.value)}
                     aria-invalid={Boolean(fieldErrors["biz-address"])}
                     aria-describedby={fieldErrors["biz-address"] ? "biz-address-err" : undefined}
-                    placeholder="14 Avenue Habib Bourguiba, La Marsa"
+                    placeholder="İstiklal Caddesi No:14, Beyoğlu"
                     className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                   />
                   {fieldErrors["biz-address"] ? (
@@ -449,7 +449,7 @@ function RegisterFormContent() {
                     onChange={(e) => setBusinessPhone(e.target.value)}
                     aria-invalid={Boolean(fieldErrors["biz-phone"])}
                     aria-describedby={fieldErrors["biz-phone"] ? "biz-phone-err" : undefined}
-                    placeholder="+216 71 000 000"
+                    placeholder="+90 212 000 00 00"
                     className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                   />
                   {fieldErrors["biz-phone"] ? (

@@ -59,7 +59,7 @@ export default function HomePage() {
               <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-semibold text-[#4E5C53]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
-                  Pay directly in TND at pickup
+                  Pay directly in Turkish Lira at pickup
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Clock className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
@@ -272,7 +272,7 @@ export default function HomePage() {
               </li>
               <li className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#8FBF70]" aria-hidden="true" />
-                <span>Verify reservations cleanly by pickup code and track recovered TND revenue.</span>
+                <span>Verify reservations cleanly by pickup code and track recovered lira revenue.</span>
               </li>
             </ul>
             <div className="pt-2">

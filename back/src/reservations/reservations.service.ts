@@ -99,7 +99,7 @@ export class ReservationsService {
         );
       }
 
-      const totalPriceMillimes = offer.discountedPriceMillimes * dto.quantity;
+      const totalPriceKurus = offer.discountedPriceKurus * dto.quantity;
 
       // Retry pickup code generation in the unlikely case of a unique collision
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -110,7 +110,7 @@ export class ReservationsService {
               customerId: customer.id,
               offerId: offer.id,
               quantity: dto.quantity,
-              totalPriceMillimes,
+              totalPriceKurus,
               pickupCode,
               status: ReservationStatus.RESERVED,
             },
@@ -136,7 +136,7 @@ export class ReservationsService {
       customerId: customer.id,
       offerId: reservation.offerId,
       quantity: reservation.quantity,
-      totalPriceMillimes: reservation.totalPriceMillimes,
+      totalPriceKurus: reservation.totalPriceKurus,
       pickupCode: reservation.pickupCode,
     });
 

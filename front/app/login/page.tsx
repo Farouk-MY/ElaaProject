@@ -95,19 +95,19 @@ function LoginFormContent() {
             <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
-                onClick={() => fillDemo("bakery@demo.lastcall.tn")}
+                onClick={() => fillDemo("bakery@demo.lastcall.com.tr")}
                 className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
               >
                 <Store className="h-4 w-4 shrink-0 text-[#F28B62]" aria-hidden="true" />
-                <span>Partner: Golden Bakery (bakery@demo.lastcall.tn)</span>
+                <span>Partner: Altın Fırın (bakery@demo.lastcall.com.tr)</span>
               </button>
               <button
                 type="button"
-                onClick={() => fillDemo("kitchen@demo.lastcall.tn")}
+                onClick={() => fillDemo("kitchen@demo.lastcall.com.tr")}
                 className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
               >
                 <Store className="h-4 w-4 shrink-0 text-[#8FBF70]" aria-hidden="true" />
-                <span>Partner: Dar El Medina (kitchen@demo.lastcall.tn)</span>
+                <span>Partner: Karaköy Ev Yemekleri (kitchen@demo.lastcall.com.tr)</span>
               </button>
               <Link
                 href="/register"
@@ -145,7 +145,7 @@ function LoginFormContent() {
                 onChange={(e) => setEmail(e.target.value)}
                 aria-invalid={Boolean(fieldErrors["login-email"])}
                 aria-describedby={fieldErrors["login-email"] ? "login-email-error" : undefined}
-                placeholder="you@example.tn"
+                placeholder="you@example.com.tr"
                 className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               />
               {fieldErrors["login-email"] ? (

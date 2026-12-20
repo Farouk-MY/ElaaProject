@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { OfferImage } from "@/components/ui/offer-image";
 import { UI_COPY } from "@/lib/copy";
-import { formatPickupWindow, formatTnd } from "@/lib/format";
+import { formatPickupWindow, formatTry } from "@/lib/format";
 import type { OfferItem } from "@/lib/types";
 
 export function OfferCard({ offer }: { offer: OfferItem }) {
@@ -76,10 +76,10 @@ export function OfferCard({ offer }: { offer: OfferItem }) {
           <div className="flex items-end justify-between border-t border-[#EFECE1] pt-3.5">
             <div>
               <span className="font-mono-tabular block text-xs text-[#4E5C53] line-through">
-                {formatTnd(offer.originalPriceMillimes)}
+                {formatTry(offer.originalPriceKurus)}
               </span>
               <span className="font-mono-tabular text-lg font-bold text-[#173F35]">
-                {formatTnd(offer.discountedPriceMillimes)}
+                {formatTry(offer.discountedPriceKurus)}
               </span>
             </div>
             <span className="inline-flex items-center rounded-xl bg-[#E7F2DF] px-3 py-1.5 text-xs font-semibold text-[#173F35] group-hover:bg-[#173F35] group-hover:text-white transition-colors">

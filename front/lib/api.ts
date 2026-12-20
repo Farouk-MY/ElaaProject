@@ -140,7 +140,7 @@ export interface OffersFilterParams {
   search?: string;
   category?: OfferCategory | "";
   city?: string;
-  maxPriceMillimes?: number;
+  maxPriceKurus?: number;
   availableOnly?: boolean;
   sortBy?: "pickupSoon" | "priceAsc" | "discountDesc" | "newest";
   page?: number;
@@ -152,8 +152,8 @@ export interface SaveOfferPayload {
   description: string;
   category: OfferCategory;
   imageUrl?: string;
-  originalPriceMillimes: number;
-  discountedPriceMillimes: number;
+  originalPriceKurus: number;
+  discountedPriceKurus: number;
   totalQuantity: number;
   pickupStartAt: string;
   pickupEndAt: string;
@@ -166,7 +166,7 @@ export const offersApi = {
     if (params.search) sp.set("search", params.search);
     if (params.category) sp.set("category", params.category);
     if (params.city) sp.set("city", params.city);
-    if (params.maxPriceMillimes) sp.set("maxPriceMillimes", String(params.maxPriceMillimes));
+    if (params.maxPriceKurus) sp.set("maxPriceKurus", String(params.maxPriceKurus));
     if (params.availableOnly) sp.set("availableOnly", "true");
     if (params.sortBy) sp.set("sortBy", params.sortBy);
     if (params.page) sp.set("page", String(params.page));
