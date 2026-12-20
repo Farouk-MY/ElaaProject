@@ -4,10 +4,10 @@ NestJS 12 (ESM) + Prisma 6 + PostgreSQL 17 REST API for the **LastCall** Turkish
 
 ## Key Modules
 
-- **Auth (`/api/v1/auth`)**: Customer and Partner registration, login, logout, `/me`, HttpOnly JWT cookies synchronized with `JWT_EXPIRES_IN`, `scrypt` password hashing, rate limiting, and fail-fast `JWT_SECRET` validation.
+- **Auth (`/api/v1/auth`)**: Customer and Partner registration, login, logout, `/me`, HttpOnly JWT cookies synchronized with `JWT_EXPIRES_IN`, `scrypt` password hashing, bounded single-instance in-memory rate limiting (`10,000` active buckets max), and fail-fast `JWT_SECRET` validation.
 - **Businesses (`/api/v1/businesses`)**: Public city list, DB-aggregated Partner dashboard KPIs & recent 6 reservations (`GET /me`), and business profile updates (`PATCH /me`).
-- **Offers (`/api/v1/offers`)**: Paginated public discovery with PostgreSQL-level `discountBasisPoints` sorting, live marketplace stats (`GET /stats`), private visibility enforcement (`DRAFT`, `PAUSED`, `ARCHIVED` hidden from non-owners), and `SELECT ... FOR UPDATE` row-locked updates.
-- **Reservations (`/api/v1/reservations`)**: Row-locked transactional stock decrements, historical unit price snapshots (`originalUnitPriceKurus`, `discountedUnitPriceKurus`), genuine counter pickup verification (`POST /verify-pickup` with `LC-XXXXXX` normalization & anti-enumeration), automatic & on-demand `EXPIRED` lifecycle transitions, and paginated customer/partner listings.
+- **Offers (`/api/v1/offers`)**: Paginated public discovery with PostgreSQL-level `discountBasisPoints` sorting, live marketplace stats (`GET /stats`), private visibility enforcement (`DRAFT`, `PAUSED`, `ARCHIVED` hidden from non-owners), and `SELECT ... FOR UPDATE` row-locked updates & status transitions.
+- **Reservations (`/api/v1/reservations`)**: Row-locked transactional stock decrements, historical unit price snapshots (`originalUnitPriceKurus`, `discountedUnitPriceKurus`), genuine counter pickup verification (`POST /verify-pickup` enforcing `pickupStartAt <= currentTime < pickupEndAt`, `LC-XXXXXX` normalization & anti-enumeration), automatic & on-demand `EXPIRED` lifecycle transitions, and paginated customer/partner listings.
 - **Health (`/health`)**: PostgreSQL connectivity liveness probe.
 - **Swagger / OpenAPI**: Served at `/api/docs`.
 

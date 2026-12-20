@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: lastcall-postgres
+    container_name: ${LASTCALL_CONTAINER_PREFIX:-lastcall}-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
@@ -24,7 +24,7 @@ services:
     build:
       context: ./back
       dockerfile: Dockerfile
-    container_name: lastcall-backend
+    container_name: ${LASTCALL_CONTAINER_PREFIX:-lastcall}-backend
     restart: unless-stopped
     depends_on:
       postgres:
@@ -61,7 +61,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001}
-    container_name: lastcall-frontend
+    container_name: ${LASTCALL_CONTAINER_PREFIX:-lastcall}-frontend
     restart: unless-stopped
     depends_on:
       backend:

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -35,6 +35,12 @@ import { UI_COPY } from "@/lib/copy";
 import { formatDateTimeShort, formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
 import { validateImageSourceInput } from "@/lib/offer-payload";
+import {
+  clampPageToTotalPages,
+  dedupeById,
+  formatPageSummary,
+  resetPageForFilterChange,
+} from "@/lib/pagination";
 import type {
   OfferItem,
   OfferStatus,
@@ -47,6 +53,8 @@ import type {
 
 type PartnerTab = "overview" | "offers" | "reservations" | "profile";
 
+const PARTNER_OFFERS_PAGE_SIZE = 10;
+const PARTNER_RESERVATIONS_PAGE_SIZE = 15;
 const PICKUP_CODE_REGEX = /^LC-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/;
 
 function normalizePickupInput(raw: string): string {
@@ -91,8 +99,15 @@ function PartnerDashboardContent() {
   );
 
   const [dashboard, setDashboard] = useState<PartnerDashboardResponse | null>(null);
+
+  // Server-paginated partner offers state
   const [offers, setOffers] = useState<OfferItem[]>([]);
+  const [offersMeta, setOffersMeta] = useState<PaginationMeta | null>(null);
   const [offerFilter, setOfferFilter] = useState<OfferStatus | "">("");
+  const [offerPage, setOfferPage] = useState(1);
+  const [offersLoading, setOffersLoading] = useState(false);
+  const [offersError, setOffersError] = useState<string | null>(null);
+  const offersReqIdRef = useRef(0);
 
   // Server-paginated partner reservations state
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
@@ -102,6 +117,8 @@ function PartnerDashboardContent() {
   const [resSearchApplied, setResSearchApplied] = useState("");
   const [resPage, setResPage] = useState(1);
   const [resLoading, setResLoading] = useState(false);
+  const [resError, setResError] = useState<string | null>(null);
+  const resReqIdRef = useRef(0);
 
   // Counter Pickup-Code Verification state
   const [pickupCodeInput, setPickupCodeInput] = useState("");
@@ -145,20 +162,17 @@ function PartnerDashboardContent() {
 
   useMarketplaceSync(loadAll);
 
-  // Load overview dashboard + partner offers
+  // Load overview dashboard KPIs + business profile
   useEffect(() => {
     if (user?.role !== "PARTNER") return;
     const controller = new AbortController();
     let active = true;
 
-    Promise.all([
-      businessesApi.getMyDashboard({ signal: controller.signal }),
-      offersApi.listPartnerMine({ limit: 50 }, { signal: controller.signal }),
-    ])
-      .then(([dashRes, offersRes]) => {
+    businessesApi
+      .getMyDashboard({ signal: controller.signal })
+      .then((dashRes) => {
         if (!active) return;
         setDashboard(dashRes);
-        setOffers(offersRes.items);
         setError(null);
 
         setBizName(dashRes.business.name);
@@ -170,9 +184,12 @@ function PartnerDashboardContent() {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        if (active) {
-          setError(err instanceof Error ? err.message : "Could not load partner studio data.");
+        if (!active) return;
+        if (err instanceof ApiError && err.statusCode === 401) {
+          void refreshUser();
+          return;
         }
+        setError(err instanceof Error ? err.message : "Could not load partner studio data.");
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -182,13 +199,59 @@ function PartnerDashboardContent() {
       active = false;
       controller.abort();
     };
-  }, [user, reloadNonce]);
+  }, [user, reloadNonce, refreshUser]);
+
+  // Load server-side paginated & status-filtered partner offers
+  useEffect(() => {
+    if (user?.role !== "PARTNER") return;
+    const controller = new AbortController();
+    const requestId = offersReqIdRef.current + 1;
+    offersReqIdRef.current = requestId;
+
+    offersApi
+      .listPartnerMine(
+        {
+          status: offerFilter || undefined,
+          page: offerPage,
+          limit: PARTNER_OFFERS_PAGE_SIZE,
+        },
+        { signal: controller.signal },
+      )
+      .then((offersRes) => {
+        if (offersReqIdRef.current !== requestId) return;
+        const clampedPage = clampPageToTotalPages(offerPage, offersRes.meta);
+        if (clampedPage !== offerPage) {
+          setOfferPage(clampedPage);
+          return;
+        }
+        setOffers(dedupeById(offersRes.items));
+        setOffersMeta(offersRes.meta);
+        setOffersError(null);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (offersReqIdRef.current !== requestId) return;
+        if (err instanceof ApiError && err.statusCode === 401) {
+          void refreshUser();
+          return;
+        }
+        setOffersError(err instanceof Error ? err.message : "Could not load partner offers.");
+      })
+      .finally(() => {
+        if (offersReqIdRef.current === requestId) setOffersLoading(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [user, offerFilter, offerPage, reloadNonce, refreshUser]);
 
   // Load server-side paginated & filtered partner reservations
   useEffect(() => {
     if (user?.role !== "PARTNER") return;
     const controller = new AbortController();
-    let active = true;
+    const requestId = resReqIdRef.current + 1;
+    resReqIdRef.current = requestId;
 
     reservationsApi
       .listPartner(
@@ -196,33 +259,40 @@ function PartnerDashboardContent() {
           status: resFilter || undefined,
           search: resSearchApplied || undefined,
           page: resPage,
-          limit: 15,
+          limit: PARTNER_RESERVATIONS_PAGE_SIZE,
         },
         { signal: controller.signal },
       )
       .then((resList) => {
-        if (!active) return;
-        setReservations(resList.items);
+        if (resReqIdRef.current !== requestId) return;
+        const clampedPage = clampPageToTotalPages(resPage, resList.meta);
+        if (clampedPage !== resPage) {
+          setResPage(clampedPage);
+          return;
+        }
+        setReservations(dedupeById(resList.items));
         setResMeta(resList.meta);
+        setResError(null);
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        if (active) {
-          setFeedback({
-            type: "error",
-            text: err instanceof Error ? err.message : "Could not load reservations.",
-          });
+        if (resReqIdRef.current !== requestId) return;
+        if (err instanceof ApiError && err.statusCode === 401) {
+          void refreshUser();
+          return;
         }
+        const message = err instanceof Error ? err.message : "Could not load reservations.";
+        setResError(message);
+        setFeedback({ type: "error", text: message });
       })
       .finally(() => {
-        if (active) setResLoading(false);
+        if (resReqIdRef.current === requestId) setResLoading(false);
       });
 
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [user, resFilter, resSearchApplied, resPage, reloadNonce]);
+  }, [user, resFilter, resSearchApplied, resPage, reloadNonce, refreshUser]);
 
   async function handleOfferStatusChange(offerId: string, nextStatus: OfferStatus) {
     setBusyId(offerId);
@@ -339,7 +409,6 @@ function PartnerDashboardContent() {
     );
   }
 
-  const filteredOffers = offerFilter ? offers.filter((o) => o.status === offerFilter) : offers;
   const stats = dashboard?.stats;
 
   const pickupVerificationPanel = (
@@ -725,7 +794,14 @@ function PartnerDashboardContent() {
                         key={status || "ALL"}
                         type="button"
                         aria-pressed={offerFilter === status}
-                        onClick={() => setOfferFilter(status)}
+                        onClick={() => {
+                          const next = resetPageForFilterChange(offerFilter, status, offerPage);
+                          if (next.filter !== offerFilter || next.page !== offerPage) {
+                            setOffersLoading(true);
+                          }
+                          setOfferFilter(next.filter);
+                          setOfferPage(next.page);
+                        }}
                         className={`h-9 rounded-full px-4 text-xs font-semibold transition-colors cursor-pointer ${
                           offerFilter === status
                             ? "bg-[#173F35] text-white"
@@ -737,16 +813,44 @@ function PartnerDashboardContent() {
                     ))}
                   </div>
 
-                  <Link
-                    href="/partner/offers/new"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#173F35] px-4 text-sm font-semibold text-white hover:bg-[#102D25] transition-colors"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    New Offer
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {offersMeta ? (
+                      <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                        {formatPageSummary(offersMeta, "offers")}
+                      </span>
+                    ) : null}
+                    <Link
+                      href="/partner/offers/new"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#173F35] px-4 text-sm font-semibold text-white hover:bg-[#102D25] transition-colors"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      New Offer
+                    </Link>
+                  </div>
                 </div>
 
-                {filteredOffers.length === 0 ? (
+                {offersLoading ? (
+                  <div className="rounded-2xl border border-[#DCD9CC] bg-white p-8 text-center text-sm text-[#4E5C53]">
+                    Loading offers...
+                  </div>
+                ) : offersError ? (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-[#B91C1C]/35 bg-white p-8 text-center space-y-4"
+                  >
+                    <p className="font-semibold text-[#991B1B]">{offersError}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setOffersLoading(true);
+                        loadAll();
+                      }}
+                    >
+                      Retry loading offers
+                    </Button>
+                  </div>
+                ) : offers.length === 0 ? (
                   <EmptyState
                     icon={<Package className="h-6 w-6" aria-hidden="true" />}
                     title="No offers in this view"
@@ -762,8 +866,9 @@ function PartnerDashboardContent() {
                     }
                   />
                 ) : (
-                  <div className="space-y-4">
-                    {filteredOffers.map((offer) => {
+                  <>
+                    <div className="space-y-4">
+                      {offers.map((offer) => {
                       const reservedCount = Math.max(
                         0,
                         offer.totalQuantity - offer.availableQuantity,
@@ -897,7 +1002,43 @@ function PartnerDashboardContent() {
                         </article>
                       );
                     })}
-                  </div>
+                    </div>
+
+                    {offersMeta && offersMeta.totalPages > 1 ? (
+                      <nav
+                        aria-label="Partner offers pagination"
+                        className="flex items-center justify-center gap-3 pt-2"
+                      >
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={!offersMeta.hasPrevPage}
+                          onClick={() => {
+                            setOffersLoading(true);
+                            setOfferPage((p) => Math.max(1, p - 1));
+                          }}
+                        >
+                          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                          Previous
+                        </Button>
+                        <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                          {formatPageSummary(offersMeta, "offers")}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={!offersMeta.hasNextPage}
+                          onClick={() => {
+                            setOffersLoading(true);
+                            setOfferPage((p) => p + 1);
+                          }}
+                        >
+                          Next
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </nav>
+                    ) : null}
+                  </>
                 )}
               </div>
             ) : null}
@@ -964,6 +1105,23 @@ function PartnerDashboardContent() {
                 {resLoading ? (
                   <div className="rounded-2xl border border-[#DCD9CC] bg-white p-8 text-center text-sm text-[#4E5C53]">
                     Loading reservations...
+                  </div>
+                ) : resError ? (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-[#B91C1C]/35 bg-white p-8 text-center space-y-4"
+                  >
+                    <p className="font-semibold text-[#991B1B]">{resError}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setResLoading(true);
+                        loadAll();
+                      }}
+                    >
+                      Retry loading reservations
+                    </Button>
                   </div>
                 ) : reservations.length === 0 ? (
                   <EmptyState

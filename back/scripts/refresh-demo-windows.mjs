@@ -24,6 +24,16 @@ try {
       continue;
     }
 
+    if (
+      user.business.name !== partner.business.name ||
+      user.business.city !== partner.business.city
+    ) {
+      console.warn(
+        `[demo:refresh-windows] Skipping ${partner.email}: existing business "${user.business.name}" (${user.business.city}) does not match demo business "${partner.business.name}" (${partner.business.city}).`,
+      );
+      continue;
+    }
+
     for (const offer of partner.offers) {
       const pickupStartAt = new Date(Date.now() + offer.pickupStartOffsetHours * 60 * 60 * 1000);
       const pickupEndAt = new Date(Date.now() + offer.pickupEndOffsetHours * 60 * 60 * 1000);

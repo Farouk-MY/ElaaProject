@@ -377,35 +377,46 @@ export class OffersService {
     dto: UpdateOfferStatusDto,
   ) {
     const business = await this.requirePartnerBusiness(user.id);
-    const existing = await this.prisma.offer.findUnique({
-      where: { id: offerId },
-    });
-
-    if (!existing) {
-      throw new NotFoundException('Offer not found');
-    }
-
-    if (existing.businessId !== business.id) {
-      throw new ForbiddenException('You can only manage offers belonging to your own business');
-    }
-
     const now = new Date();
-    if (dto.status === OfferStatus.ACTIVE && existing.pickupEndAt <= now) {
-      throw new BadRequestException(
-        'Pickup window has already ended. Update pickup times before publishing this offer.',
-      );
-    }
 
-    const updated = await this.prisma.offer.update({
-      where: { id: existing.id },
-      data: { status: dto.status },
-      include: OFFER_INCLUDE,
+    const { previousStatus, updated } = await this.prisma.$transaction(async (tx) => {
+      const lockedRows = await tx.$queryRaw<
+        Array<{ id: string; businessId: string; pickupEndAt: Date; status: OfferStatus }>
+      >`
+        SELECT "id", "businessId", "pickupEndAt", "status"
+        FROM "Offer"
+        WHERE "id" = ${offerId}
+        FOR UPDATE
+      `;
+      const existing = lockedRows[0];
+
+      if (!existing) {
+        throw new NotFoundException('Offer not found');
+      }
+
+      if (existing.businessId !== business.id) {
+        throw new ForbiddenException('You can only manage offers belonging to your own business');
+      }
+
+      if (dto.status === OfferStatus.ACTIVE && existing.pickupEndAt <= now) {
+        throw new BadRequestException(
+          'Pickup window has already ended. Update pickup times before publishing this offer.',
+        );
+      }
+
+      const nextOffer = await tx.offer.update({
+        where: { id: existing.id },
+        data: { status: dto.status },
+        include: OFFER_INCLUDE,
+      });
+
+      return { previousStatus: existing.status, updated: nextOffer };
     });
 
     this.logger.log('OFFER_STATUS_CHANGED', {
       offerId: updated.id,
       businessId: business.id,
-      previousStatus: existing.status,
+      previousStatus,
       newStatus: updated.status,
     });
 

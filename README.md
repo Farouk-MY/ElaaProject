@@ -38,12 +38,12 @@ HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` 
 ![LastCall Login Page](docs/screenshots/02-login-demo.png)
 
 ### 5. Customer Dashboard — Pickup Codes, Snapshots & History (`/dashboard`)
-Overview metrics (active pickups, collected orders, locked-in `₺` savings computed from reservation-time unit price snapshots), copyable `LC-XXXXXX` pickup codes, self-service cancellation with automatic stock restoration, and server-paginated history (`Collected`, `Cancelled`, `Expired`).
+Overview metrics (active pickups, collected orders, locked-in `₺` savings computed from reservation-time unit price snapshots), copyable `LC-XXXXXX` pickup codes, self-service cancellation with automatic stock restoration, and server-paginated Active Reservations and History (`Collected`, `Cancelled`, `Expired`).
 
 ![LastCall Customer Dashboard](docs/screenshots/07-customer-dashboard.png)
 
 ### 6. Partner Studio — Counter Pickup Verification & Operations (`/partner`)
-Dedicated deep-forest partner workspace featuring real **Counter Pickup Verification** (partners must enter the customer's `LC-XXXXXX` code to confirm collection), DB-aggregated KPIs, offer lifecycle controls, masked uncollected codes, paginated reservation tracking, and business profile editing.
+Dedicated deep-forest partner workspace featuring real **Counter Pickup Verification** (partners must enter the customer's `LC-XXXXXX` code during the scheduled pickup window to confirm collection), DB-aggregated KPIs, server-paginated offer lifecycle controls, masked uncollected codes, paginated reservation tracking, and business profile editing.
 
 ![LastCall Partner Studio](docs/screenshots/04-partner-studio.png)
 
@@ -65,7 +65,7 @@ Self-documented REST API covering authentication, offers, marketplace stats, res
 - When a customer reserves an offer, the backend generates a unique `LC-XXXXXX` pickup code visible **only** to that customer.
 - On Partner endpoints (`GET /api/v1/reservations/partner` and `GET /api/v1/businesses/me`), uncollected (`RESERVED`) pickup codes are masked as `LC-••••••` so partners cannot confirm orders without receiving the code from the customer.
 - Partners **cannot** mark an order as `PICKED_UP` by reservation UUID on `PATCH /api/v1/reservations/:id/status`. Instead, they enter the customer's code in **Counter Pickup Verification**, which calls `POST /api/v1/reservations/verify-pickup`.
-- The backend normalizes casing/whitespace, validates the code format, verifies business ownership (returning a uniform `404` for invalid or other-business codes to prevent enumeration), verifies the pickup window and status, transitions `RESERVED -> PICKED_UP` atomically, and never logs plaintext pickup codes.
+- The backend normalizes casing/whitespace, validates the code format, verifies business ownership (returning a uniform `404` for invalid or other-business codes to prevent enumeration), enforces the strict pickup window **`pickupStartAt <= currentTime < pickupEndAt`** both in validation and inside the atomic SQL `UPDATE` (rejecting early arrivals with `400` without expiring the reservation, and rejecting at/after `pickupEndAt` while transitioning `RESERVED -> EXPIRED`), transitions `RESERVED -> PICKED_UP` atomically, and never logs plaintext pickup codes.
 
 ### Complete Reservation Expiration Lifecycle (`EXPIRED`)
 - Reservation states: `RESERVED`, `PICKED_UP`, `CANCELLED`, `EXPIRED`.
@@ -84,8 +84,8 @@ Self-documented REST API covering authentication, offers, marketplace stats, res
 
 Initial Turkish demo data lives in [back/prisma/initial-partners.json](back/prisma/initial-partners.json) and is validated and inserted idempotently via [back/src/prisma/database-bootstrap.service.ts](back/src/prisma/database-bootstrap.service.ts).
 
-- **Explicitly opt-in**: Automatic seeding runs **only** when `DB_BOOTSTRAP_PARTNERS=true` (absent/unset defaults to `false` so production deployments never seed unexpectedly).
-- **Non-destructive**: Existing partner accounts, edited offers, pickup windows, inventory, and reservations are never overwritten on startup. If an existing account with a demo email has a non-`PARTNER` role (e.g. `CUSTOMER`), bootstrap skips it safely without attaching a `Business`.
+- **Disabled by default (explicitly opt-in)**: `.env.example` sets `DB_BOOTSTRAP_PARTNERS=false`, and omitting the variable also disables bootstrap. To intentionally seed the four Turkish demo partners and ten initial offers in a local demo environment, set `DB_BOOTSTRAP_PARTNERS=true` in your root `.env` before starting the backend.
+- **Non-destructive & collision-safe**: Existing partner accounts, edited offers, pickup windows, inventory, and reservations are never overwritten on startup. If an existing account with a demo email is a `CUSTOMER` or an unrelated `PARTNER` owning a different business, bootstrap logs a warning and skips that record without attaching a business or demo offers.
 - **No pre-made Customer accounts**: Register your own Customer account at `/register`, or register your own custom Partner business at `/register?role=PARTNER`.
 
 ### Seeded Turkish Partner Accounts (Password: `DemoPass123!`)
@@ -137,7 +137,7 @@ Generate a unique 64-character hex secret and set `JWT_SECRET=...` in `.env` (st
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
-*(All PostgreSQL credentials come from this single root `.env`. Never commit `.env`.)*
+*(Optional for local demos: set `DB_BOOTSTRAP_PARTNERS=true` in `.env` if you want the 4 Turkish demo partner accounts and 10 initial offers seeded automatically on startup. All PostgreSQL credentials come from this single root `.env`. Never commit `.env`.)*
 
 ### 2. Validate, Build, and Start All Services
 ```bash
@@ -173,32 +173,43 @@ docker compose down                # Stop & remove containers (preserves lastcal
 ### Prerequisites
 - Node.js `24.x` (matching the Docker runtime images), npm `11.x`
 
+Run the following commands starting from the **repository root** (`project/`):
+
 ```bash
 # 1. Configure single root .env and generate a unique JWT_SECRET
 cp .env.example .env
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-# Paste the generated hex value into JWT_SECRET in .env
+# Paste the generated hex value into JWT_SECRET in .env.
+# Optional: set DB_BOOTSTRAP_PARTNERS=true in .env if you want the 4 Turkish demo partners seeded locally.
 
-# 2. Clean reproducible dependency install
-cd back && npm ci
-cd ../front && npm ci
+# 2. Clean reproducible dependency installs (returning to repository root afterwards)
+(cd back && npm ci)
+(cd front && npm ci)
+```
 
-# 3. Start persistent local PostgreSQL 17 cluster (reads root .env automatically)
-cd ../back && npm run db:local
-# Useful controls in another terminal:
+Then open three terminals at the **repository root** (`project/`):
+
+```bash
+# Terminal 1 (from repository root): start persistent local PostgreSQL 17 cluster (reads root .env)
+cd back
+npm run db:local
+# Useful controls from back/ in another terminal:
 #   node scripts/local-pg.mjs status
 #   node scripts/local-pg.mjs stop
+```
 
-# 4. Generate Prisma client and apply migrations (reads root .env automatically)
+```bash
+# Terminal 2 (from repository root): generate Prisma client, apply migrations, and start NestJS API (port 3001)
 cd back
 npm run prisma:generate
 npm run prisma:migrate:deploy
-
-# 5. Start NestJS backend (port 3001)
 npm run start:dev
+```
 
-# 6. In a new terminal, start Next.js frontend (port 3000)
-cd front && npm run dev
+```bash
+# Terminal 3 (from repository root): start Next.js frontend (port 3000)
+cd front
+npm run dev
 ```
 
 ---
@@ -213,7 +224,15 @@ docker compose exec -T postgres pg_dump -U lastcall -Fc lastcall_db > lastcall_b
 ### Applied Forward-Only Migrations
 1. `20261219205023_init` — Initial `User`, `Business`, `Offer`, `Reservation` schema.
 2. `20261220090000_turkey_try_kurus` — Localized pricing from `millimes` (`1/1000`) to Turkish `kuruş` (`1/100`) and removed legacy `@demo.lastcall.tn` seed rows. **Historical note:** this already-applied migration is kept untouched; because `Business`/`Offer`/`Reservation` use `ON DELETE CASCADE`, upgrading from a legacy Tunisia database removed demo reservations tied specifically to the 4 legacy `.tn` seed partners while preserving all user-created accounts and non-demo records.
-3. `20261220120000_hardening_lifecycle_snapshots_constraints` — Non-destructive forward-only migration adding `ReservationStatus.EXPIRED`, `Reservation.expiredAt`, `Offer.discountBasisPoints` (+ index), `Reservation.originalUnitPriceKurus` / `discountedUnitPriceKurus` (backfilled from `totalPriceKurus / quantity` and linked offer original price when pre-snapshot rows exist), and PostgreSQL `CHECK` integrity constraints.
+3. `20261220120000_hardening_lifecycle_snapshots_constraints` — Non-destructive forward-only migration adding `ReservationStatus.EXPIRED`, `Reservation.expiredAt`, `Offer.discountBasisPoints` (+ index), `Reservation.originalUnitPriceKurus` / `discountedUnitPriceKurus`, and PostgreSQL `CHECK` integrity constraints. **Backfill limitation:** for any pre-migration legacy `Reservation` rows, `discountedUnitPriceKurus` is reconstructed from `ROUND(totalPriceKurus / quantity)`, while `originalUnitPriceKurus` falls back to the linked `Offer`'s `originalPriceKurus` at migration time (clamped above `discountedUnitPriceKurus`) because earlier pre-discount offer prices were not persisted separately and cannot be guaranteed exact if an offer's retail price had previously been edited. All reservations created after this migration record exact unit-price snapshots transactionally.
+
+---
+
+## Known Limitations
+
+- **Single-instance in-memory rate limiting**: `RateLimitGuard` uses a bounded in-memory sliding-window `Map` (capped at `10,000` active keys with expired-first and LRU eviction, plus 160-char key truncation). This is appropriate for the current single-backend-instance Docker deployment; running multiple horizontal backend replicas in a future phase will require shared-store or edge/reverse-proxy rate limiting.
+- **No online payments**: By design for this MVP, customers reserve surplus baskets online and pay directly in Turkish Lira (`₺`) at the partner counter during pickup.
+- **Historical migration notes**: See the applied migration notes above regarding legacy `.tn` demo cascade cleanup in `20261220090000_turkey_try_kurus` and pre-snapshot `originalUnitPriceKurus` fallback backfill in `20261220120000_hardening_lifecycle_snapshots_constraints`.
 
 ---
 
@@ -232,7 +251,7 @@ docker compose exec -T postgres pg_dump -U lastcall -Fc lastcall_db > lastcall_b
 | `TRUST_PROXY` | No | Express proxy trust (`false` by default to prevent `X-Forwarded-For` spoofing; set `1` or `loopback` behind a trusted proxy) | `false` |
 | `FRONTEND_URL` | No | Comma-separated allowed CORS origins (wildcard `*` rejected) | `http://localhost:3000` |
 | `LOG_FORMAT` | No | `json` (structured stdout) or `pretty` | `json` |
-| `DB_BOOTSTRAP_PARTNERS` | No | Explicitly opt-in (`true`) to seed Turkish demo partners from `back/prisma/initial-partners.json` | `false` (default when omitted); `true` in `.env.example` |
+| `DB_BOOTSTRAP_PARTNERS` | No | Explicitly opt-in (`true`) to seed Turkish demo partners from `back/prisma/initial-partners.json` | `false` (default when omitted and in `.env.example`) |
 | `PORT` / `BACKEND_PORT` | No | NestJS API listen / host port | `3001` |
 | `FRONTEND_PORT` | No | Next.js host port | `3000` |
 | `NEXT_PUBLIC_API_URL` | No | Browser-accessible API URL | `http://localhost:3001` |
@@ -262,7 +281,7 @@ Interactive OpenAPI documentation is served at **http://localhost:3001/api/docs*
 | `PATCH` | `/api/v1/offers/:id` | `PARTNER` | Row-locked edit with price, pickup window, stock & explicit `imageUrl: null` removal |
 | `PATCH` | `/api/v1/offers/:id/status` | `PARTNER` | Publish, pause, archive, or revert owned offer to draft |
 | `POST` | `/api/v1/reservations` | `CUSTOMER` | Row-locked atomic stock decrement, unit price snapshot & `LC-XXXXXX` pickup code |
-| `POST` | `/api/v1/reservations/verify-pickup` | `PARTNER` (rate-limited) | Verify customer `LC-XXXXXX` code and atomically transition `RESERVED -> PICKED_UP` |
+| `POST` | `/api/v1/reservations/verify-pickup` | `PARTNER` (rate-limited) | Verify customer `LC-XXXXXX` code during `pickupStartAt <= now < pickupEndAt` and atomically transition `RESERVED -> PICKED_UP` |
 | `GET` | `/api/v1/reservations/my` | `CUSTOMER` | Paginated reservations (`scope`, `status`, `page`, `limit`) + snapshot savings summary |
 | `GET` | `/api/v1/reservations/partner` | `PARTNER` | Paginated business reservations (`status`, `search`, `page`, `limit`; `RESERVED` codes masked) |
 | `PATCH` | `/api/v1/reservations/:id/status` | `CUSTOMER` | Cancel own active reservation before window ends and restore offer stock |

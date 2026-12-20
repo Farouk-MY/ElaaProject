@@ -23,6 +23,12 @@ import {
   resolveOfferImagePayload,
   validateImageSourceInput,
 } from "../offer-payload.ts";
+import {
+  clampPageToTotalPages,
+  dedupeById,
+  formatPageSummary,
+  resetPageForFilterChange,
+} from "../pagination.ts";
 
 describe("Login redirect sanitization (sanitizeRedirectPath)", () => {
   it("accepts clean internal relative paths with query and hash", () => {
@@ -194,5 +200,48 @@ describe("AuthContext error classification (shouldClearSessionOnError)", () => {
     assert.equal(shouldClearSessionOnError({ statusCode: 503, message: "Unavailable" }), false);
     assert.equal(shouldClearSessionOnError({ statusCode: 429, message: "Rate Limited" }), false);
     assert.equal(shouldClearSessionOnError(new TypeError("Failed to fetch")), false);
+  });
+});
+
+describe("Pagination helpers (records beyond page 1, clamping, filter resets & dedupe)", () => {
+  it("preserves valid pages beyond page 1 and clamps out-of-range pages when records shrink", () => {
+    // 25 records across 3 pages -> page 2 and page 3 stay valid
+    assert.equal(clampPageToTotalPages(2, { total: 25, totalPages: 3 }), 2);
+    assert.equal(clampPageToTotalPages(3, { total: 25, totalPages: 3 }), 3);
+
+    // Cancelling or pausing the last item on page 3 reduces totalPages to 2 -> clamps to 2
+    assert.equal(clampPageToTotalPages(3, { total: 20, totalPages: 2 }), 2);
+
+    // Empty result set or invalid negative page -> clamps safely to 1
+    assert.equal(clampPageToTotalPages(4, { total: 0, totalPages: 1 }), 1);
+    assert.equal(clampPageToTotalPages(0, { total: 12, totalPages: 2 }), 1);
+    assert.equal(clampPageToTotalPages(-2, { total: 12, totalPages: 2 }), 1);
+  });
+
+  it("resets page to 1 when filter changes and keeps current page when filter is unchanged", () => {
+    assert.deepEqual(resetPageForFilterChange("", "ACTIVE", 3), { filter: "ACTIVE", page: 1 });
+    assert.deepEqual(resetPageForFilterChange("ACTIVE", "PAUSED", 2), { filter: "PAUSED", page: 1 });
+    assert.deepEqual(resetPageForFilterChange("ACTIVE", "ACTIVE", 2), { filter: "ACTIVE", page: 2 });
+  });
+
+  it("prevents duplicate records across page updates while preserving order and formats summary", () => {
+    const deduped = dedupeById([
+      { id: "offer-1", title: "First" },
+      { id: "offer-2", title: "Second" },
+      { id: "offer-1", title: "Duplicate" },
+      { id: "offer-3", title: "Third" },
+    ]);
+    assert.deepEqual(
+      deduped.map((item) => item.id),
+      ["offer-1", "offer-2", "offer-3"],
+    );
+    assert.equal(
+      formatPageSummary({ page: 2, totalPages: 4, total: 35 }, "offers"),
+      "Page 2 of 4 (35 offers)",
+    );
+    assert.equal(
+      formatPageSummary({ page: 2, totalPages: 2, total: 14 }, "active"),
+      "Page 2 of 2 (14 active)",
+    );
   });
 });

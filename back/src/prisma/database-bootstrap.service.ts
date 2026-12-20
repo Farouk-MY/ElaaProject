@@ -279,11 +279,11 @@ export class DatabaseBootstrapService implements OnApplicationBootstrap {
   constructor(private readonly prisma: PrismaService) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    // Strictly opt-in: never unexpectedly seed in production when DB_BOOTSTRAP_PARTNERS is absent
+    // Strictly opt-in: never unexpectedly seed when DB_BOOTSTRAP_PARTNERS is absent or false
     if (
       process.env.NODE_ENV === 'test' ||
       Boolean(process.env.VITEST) ||
-      process.env.DB_BOOTSTRAP_PARTNERS !== 'true'
+      process.env.DB_BOOTSTRAP_PARTNERS?.trim() !== 'true'
     ) {
       return;
     }
@@ -295,24 +295,27 @@ export class DatabaseBootstrapService implements OnApplicationBootstrap {
    * Executes idempotent, non-destructive SQL inserts for initial demo Partner businesses and offers.
    * - Never creates fake Customer accounts.
    * - Never attaches a demo Business to an existing non-PARTNER (e.g. CUSTOMER) account.
+   * - Never attaches demo offers to or modifies an unrelated existing PARTNER business.
    * - Never overwrites modified demo offers, pickup windows, inventory, or reservation history.
    */
   async bootstrapInitialPartners(customFilePath?: string): Promise<{
     partnersEnsured: number;
     partnersSkippedRoleMismatch: number;
+    partnersSkippedBusinessMismatch: number;
     offersInserted: number;
   }> {
     const initialPartners = await loadInitialPartners(customFilePath);
     const defaultPasswordHash = hashPartnerPassword('DemoPass123!');
     let partnersEnsured = 0;
     let partnersSkippedRoleMismatch = 0;
+    let partnersSkippedBusinessMismatch = 0;
     let offersInserted = 0;
 
     await this.prisma.$transaction(async (tx) => {
       for (const partner of initialPartners) {
         const candidateUserId = randomUUID();
 
-        await tx.$executeRaw`
+        const userInserted = await tx.$executeRaw`
           INSERT INTO "User" (
             "id", "firstName", "lastName", "email", "passwordHash", "phone", "role", "createdAt", "updatedAt"
           )
@@ -352,30 +355,64 @@ export class DatabaseBootstrapService implements OnApplicationBootstrap {
         }
 
         const ownerId = userRow.id;
-        const candidateBusinessId = randomUUID();
-        await tx.$executeRaw`
-          INSERT INTO "Business" (
-            "id", "ownerId", "name", "description", "phone", "address", "city", "imageUrl", "createdAt", "updatedAt"
-          )
-          VALUES (
-            ${candidateBusinessId},
-            ${ownerId},
-            ${partner.business.name},
-            ${partner.business.description},
-            ${partner.business.phone},
-            ${partner.business.address},
-            ${partner.business.city},
-            ${partner.business.imageUrl},
-            NOW(),
-            NOW()
-          )
-          ON CONFLICT ("ownerId") DO NOTHING
+        const existingBusinessRows = await tx.$queryRaw<
+          Array<{ id: string; name: string; city: string }>
+        >`
+          SELECT "id", "name", "city" FROM "Business" WHERE "ownerId" = ${ownerId} LIMIT 1
         `;
+        const existingBusiness = existingBusinessRows[0];
 
-        const businessRows = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "Business" WHERE "ownerId" = ${ownerId} LIMIT 1
-        `;
-        const businessId = businessRows[0]?.id;
+        let businessId: string | undefined;
+        if (Number(userInserted) === 0) {
+          // Pre-existing PARTNER account: only reuse when ownership and demo business identity match safely
+          if (
+            !existingBusiness ||
+            existingBusiness.name !== partner.business.name ||
+            existingBusiness.city !== partner.business.city
+          ) {
+            partnersSkippedBusinessMismatch += 1;
+            this.logger.warn(
+              'Skipping demo partner bootstrap because existing PARTNER account owns a different or unverified business',
+              {
+                email: partner.email,
+                expectedBusinessName: partner.business.name,
+                expectedCity: partner.business.city,
+                existingBusinessName: existingBusiness?.name ?? null,
+                existingCity: existingBusiness?.city ?? null,
+              },
+            );
+            continue;
+          }
+          businessId = existingBusiness.id;
+        } else if (existingBusiness) {
+          businessId = existingBusiness.id;
+        } else {
+          const candidateBusinessId = randomUUID();
+          await tx.$executeRaw`
+            INSERT INTO "Business" (
+              "id", "ownerId", "name", "description", "phone", "address", "city", "imageUrl", "createdAt", "updatedAt"
+            )
+            VALUES (
+              ${candidateBusinessId},
+              ${ownerId},
+              ${partner.business.name},
+              ${partner.business.description},
+              ${partner.business.phone},
+              ${partner.business.address},
+              ${partner.business.city},
+              ${partner.business.imageUrl},
+              NOW(),
+              NOW()
+            )
+            ON CONFLICT ("ownerId") DO NOTHING
+          `;
+
+          const businessRows = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "Business" WHERE "ownerId" = ${ownerId} LIMIT 1
+          `;
+          businessId = businessRows[0]?.id;
+        }
+
         if (!businessId) {
           continue;
         }
@@ -442,9 +479,15 @@ export class DatabaseBootstrapService implements OnApplicationBootstrap {
     this.logger.log('Initial partner data verified/bootstrapped in PostgreSQL', {
       partnersEnsured,
       partnersSkippedRoleMismatch,
+      partnersSkippedBusinessMismatch,
       offersInserted,
     });
 
-    return { partnersEnsured, partnersSkippedRoleMismatch, offersInserted };
+    return {
+      partnersEnsured,
+      partnersSkippedRoleMismatch,
+      partnersSkippedBusinessMismatch,
+      offersInserted,
+    };
   }
 }

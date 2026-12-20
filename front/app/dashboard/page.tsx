@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PickupCodeBadge } from "@/components/reservations/pickup-code-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,10 +24,16 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { OfferImage } from "@/components/ui/offer-image";
 import { DashboardSkeleton } from "@/components/ui/skeletons";
 import { useAuth } from "@/context/auth-context";
-import { reservationsApi } from "@/lib/api";
+import { ApiError, reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { formatDateTimeShort, formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
+import {
+  clampPageToTotalPages,
+  dedupeById,
+  formatPageSummary,
+  resetPageForFilterChange,
+} from "@/lib/pagination";
 import type {
   CustomerReservationsSummary,
   PaginationMeta,
@@ -42,16 +48,27 @@ function statusBadgeTone(status: ReservationStatus) {
   return "neutral" as const;
 }
 
+const ACTIVE_RESERVATIONS_PAGE_SIZE = 10;
+const HISTORY_RESERVATIONS_PAGE_SIZE = 10;
+
 export default function CustomerDashboardPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, refreshUser } = useAuth();
 
   const [activeReservations, setActiveReservations] = useState<ReservationItem[]>([]);
+  const [activeMeta, setActiveMeta] = useState<PaginationMeta | null>(null);
+  const [activePage, setActivePage] = useState(1);
+  const [activeLoading, setActiveLoading] = useState(false);
+
   const [historyReservations, setHistoryReservations] = useState<ReservationItem[]>([]);
   const [historyMeta, setHistoryMeta] = useState<PaginationMeta | null>(null);
-  const [summary, setSummary] = useState<CustomerReservationsSummary | null>(null);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyFilter, setHistoryFilter] = useState<"" | "PICKED_UP" | "CANCELLED" | "EXPIRED">("");
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const [summary, setSummary] = useState<CustomerReservationsSummary | null>(null);
+  const activeReqIdRef = useRef(0);
+  const historyReqIdRef = useRef(0);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -77,45 +94,103 @@ export default function CustomerDashboardPage() {
 
   useMarketplaceSync(loadReservations);
 
+  // Load server-paginated active reservations
   useEffect(() => {
     if (user?.role !== "CUSTOMER") return;
     const controller = new AbortController();
-    let active = true;
+    const requestId = activeReqIdRef.current + 1;
+    activeReqIdRef.current = requestId;
 
-    Promise.all([
-      reservationsApi.listMine({ scope: "active", page: 1, limit: 20 }, { signal: controller.signal }),
-      reservationsApi.listMine(
+    reservationsApi
+      .listMine(
         {
-          ...(historyFilter ? { status: historyFilter } : { scope: "history" }),
-          page: historyPage,
-          limit: 10,
+          scope: "active",
+          page: activePage,
+          limit: ACTIVE_RESERVATIONS_PAGE_SIZE,
         },
         { signal: controller.signal },
-      ),
-    ])
-      .then(([activeRes, historyRes]) => {
-        if (!active) return;
-        setActiveReservations(activeRes.items);
-        setHistoryReservations(historyRes.items);
-        setHistoryMeta(historyRes.meta);
-        setSummary(activeRes.summary ?? historyRes.summary ?? null);
+      )
+      .then((activeRes) => {
+        if (activeReqIdRef.current !== requestId) return;
+        const clampedPage = clampPageToTotalPages(activePage, activeRes.meta);
+        if (clampedPage !== activePage) {
+          setActivePage(clampedPage);
+          return;
+        }
+        setActiveReservations(dedupeById(activeRes.items));
+        setActiveMeta(activeRes.meta);
+        if (activeRes.summary) setSummary(activeRes.summary);
         setError(null);
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        if (active) {
-          setError(err instanceof Error ? err.message : "Could not load your reservations.");
+        if (activeReqIdRef.current !== requestId) return;
+        if (err instanceof ApiError && err.statusCode === 401) {
+          void refreshUser();
+          return;
         }
+        setError(err instanceof Error ? err.message : "Could not load your reservations.");
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (activeReqIdRef.current === requestId) {
+          setActiveLoading(false);
+          setIsLoading(false);
+        }
       });
 
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [user, historyPage, historyFilter, reloadNonce]);
+  }, [user, activePage, reloadNonce, refreshUser]);
+
+  // Load server-paginated & filtered reservation history
+  useEffect(() => {
+    if (user?.role !== "CUSTOMER") return;
+    const controller = new AbortController();
+    const requestId = historyReqIdRef.current + 1;
+    historyReqIdRef.current = requestId;
+
+    reservationsApi
+      .listMine(
+        {
+          ...(historyFilter ? { status: historyFilter } : { scope: "history" }),
+          page: historyPage,
+          limit: HISTORY_RESERVATIONS_PAGE_SIZE,
+        },
+        { signal: controller.signal },
+      )
+      .then((historyRes) => {
+        if (historyReqIdRef.current !== requestId) return;
+        const clampedPage = clampPageToTotalPages(historyPage, historyRes.meta);
+        if (clampedPage !== historyPage) {
+          setHistoryPage(clampedPage);
+          return;
+        }
+        setHistoryReservations(dedupeById(historyRes.items));
+        setHistoryMeta(historyRes.meta);
+        if (historyRes.summary) setSummary(historyRes.summary);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (historyReqIdRef.current !== requestId) return;
+        if (err instanceof ApiError && err.statusCode === 401) {
+          void refreshUser();
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Could not load reservation history.");
+      })
+      .finally(() => {
+        if (historyReqIdRef.current === requestId) {
+          setHistoryLoading(false);
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [user, historyPage, historyFilter, reloadNonce, refreshUser]);
 
   async function handleCancel(reservationId: string) {
     setBusyId(reservationId);
@@ -275,13 +350,22 @@ export default function CustomerDashboardPage() {
         <div className="space-y-10">
           {/* ACTIVE RESERVATIONS */}
           <section aria-labelledby="active-reservations-heading" className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="active-reservations-heading" className="font-display text-2xl text-[#202923]">
                 Active Reservations ({activeCount})
               </h2>
+              {activeMeta && activeMeta.totalPages > 1 ? (
+                <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                  {formatPageSummary(activeMeta, "active")}
+                </span>
+              ) : null}
             </div>
 
-            {activeReservations.length === 0 ? (
+            {activeLoading ? (
+              <div className="rounded-2xl border border-[#DCD9CC] bg-white p-6 text-center text-sm text-[#4E5C53]">
+                Loading active reservations...
+              </div>
+            ) : activeReservations.length === 0 ? (
               <div className="rounded-2xl border border-[#DCD9CC] bg-white p-6 text-sm text-[#4E5C53]">
                 You have no active pickups right now.{" "}
                 <Link href="/offers" className="font-semibold text-[#173F35] underline">
@@ -390,6 +474,41 @@ export default function CustomerDashboardPage() {
                     </div>
                   </article>
                 ))}
+
+                {activeMeta && activeMeta.totalPages > 1 ? (
+                  <nav
+                    aria-label="Active reservations pagination"
+                    className="flex items-center justify-center gap-3 pt-2"
+                  >
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!activeMeta.hasPrevPage}
+                      onClick={() => {
+                        setActiveLoading(true);
+                        setActivePage((p) => Math.max(1, p - 1));
+                      }}
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                      Previous
+                    </Button>
+                    <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                      {formatPageSummary(activeMeta, "active")}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!activeMeta.hasNextPage}
+                      onClick={() => {
+                        setActiveLoading(true);
+                        setActivePage((p) => p + 1);
+                      }}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </nav>
+                ) : null}
               </div>
             )}
           </section>
@@ -408,8 +527,12 @@ export default function CustomerDashboardPage() {
                     type="button"
                     aria-pressed={historyFilter === st}
                     onClick={() => {
-                      setHistoryFilter(st);
-                      setHistoryPage(1);
+                      const next = resetPageForFilterChange(historyFilter, st, historyPage);
+                      if (next.filter !== historyFilter || next.page !== historyPage) {
+                        setHistoryLoading(true);
+                      }
+                      setHistoryFilter(next.filter);
+                      setHistoryPage(next.page);
                     }}
                     className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
                       historyFilter === st
@@ -423,7 +546,11 @@ export default function CustomerDashboardPage() {
               </div>
             </div>
 
-            {historyReservations.length === 0 ? (
+            {historyLoading ? (
+              <div className="rounded-2xl border border-[#DCD9CC] bg-white p-6 text-center text-sm text-[#4E5C53]">
+                Loading reservation history...
+              </div>
+            ) : historyReservations.length === 0 ? (
               <p className="text-sm text-[#4E5C53]">
                 Completed pickups, cancelled orders, and expired reservations will appear here.
               </p>
@@ -486,19 +613,25 @@ export default function CustomerDashboardPage() {
                       variant="secondary"
                       size="sm"
                       disabled={!historyMeta.hasPrevPage}
-                      onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                      onClick={() => {
+                        setHistoryLoading(true);
+                        setHistoryPage((p) => Math.max(1, p - 1));
+                      }}
                     >
                       <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                       Previous
                     </Button>
                     <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
-                      Page {historyMeta.page} of {historyMeta.totalPages}
+                      {formatPageSummary(historyMeta, "total")}
                     </span>
                     <Button
                       variant="secondary"
                       size="sm"
                       disabled={!historyMeta.hasNextPage}
-                      onClick={() => setHistoryPage((p) => p + 1)}
+                      onClick={() => {
+                        setHistoryLoading(true);
+                        setHistoryPage((p) => p + 1);
+                      }}
                     >
                       Next
                       <ChevronRight className="h-4 w-4" aria-hidden="true" />

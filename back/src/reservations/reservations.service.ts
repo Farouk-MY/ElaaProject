@@ -112,6 +112,10 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  protected getNow(): Date {
+    return new Date();
+  }
+
   onModuleInit(): void {
     if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) {
       return;
@@ -139,7 +143,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
    * to EXPIRED without restoring sellable stock. Safe against races with pickup & cancellation.
    */
   async expireOverdueReservations(
-    now: Date = new Date(),
+    now: Date = this.getNow(),
     scope?: { customerId?: string; businessId?: string },
   ): Promise<number> {
     let count: number;
@@ -191,7 +195,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Only customer accounts can reserve surplus offers');
     }
 
-    const now = new Date();
+    const now = this.getNow();
 
     const reservation = await this.prisma.$transaction(async (tx) => {
       // Acquire row-level FOR UPDATE lock on the Offer to serialize with concurrent reservations and partner offer edits
@@ -300,7 +304,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listCustomerReservations(customer: AuthenticatedUser, query: QueryReservationsDto) {
-    const now = new Date();
+    const now = this.getNow();
     await this.expireOverdueReservations(now, { customerId: customer.id });
 
     const page = query.page ?? 1;
@@ -387,7 +391,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('A business profile is required to view partner reservations');
     }
 
-    const now = new Date();
+    const now = this.getNow();
     await this.expireOverdueReservations(now, { businessId: business.id });
 
     const page = query.page ?? 1;
@@ -468,7 +472,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Business profile not found for this partner account');
     }
 
-    const now = new Date();
+    const now = this.getNow();
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.reservation.findUnique({
@@ -515,7 +519,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         return { outcome: 'expired' as const };
       }
 
-      // Single atomic SQL guard guarantees pickup cannot race with expiration or cancellation
+      if (now < existing.offer.pickupStartAt) {
+        return { outcome: 'too_early' as const };
+      }
+
+      // Single atomic SQL guard enforces pickupStartAt <= now < pickupEndAt and prevents races
       const transitioned = await tx.$executeRaw`
         UPDATE "Reservation" AS r
         SET "status" = CAST('PICKED_UP' AS "ReservationStatus"),
@@ -525,10 +533,51 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
         WHERE r."id" = ${existing.id}
           AND r."offerId" = o."id"
           AND r."status" = CAST('RESERVED' AS "ReservationStatus")
+          AND o."pickupStartAt" <= ${now}
           AND o."pickupEndAt" > ${now}
       `;
 
       if (transitioned !== 1) {
+        const latest = await tx.reservation.findUnique({
+          where: { id: existing.id },
+          include: {
+            offer: {
+              select: {
+                pickupStartAt: true,
+                pickupEndAt: true,
+              },
+            },
+          },
+        });
+
+        if (latest?.status === ReservationStatus.PICKED_UP) {
+          return { outcome: 'already_picked_up' as const };
+        }
+        if (latest?.status === ReservationStatus.CANCELLED) {
+          return { outcome: 'cancelled' as const };
+        }
+        if (
+          latest &&
+          (latest.status === ReservationStatus.EXPIRED || now >= latest.offer.pickupEndAt)
+        ) {
+          if (latest.status === ReservationStatus.RESERVED) {
+            await tx.reservation.updateMany({
+              where: {
+                id: latest.id,
+                status: ReservationStatus.RESERVED,
+              },
+              data: {
+                status: ReservationStatus.EXPIRED,
+                expiredAt: now,
+                updatedAt: now,
+              },
+            });
+          }
+          return { outcome: 'expired' as const };
+        }
+        if (latest && now < latest.offer.pickupStartAt) {
+          return { outcome: 'too_early' as const };
+        }
         return { outcome: 'conflict' as const };
       }
 
@@ -550,6 +599,11 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     }
     if (result.outcome === 'cancelled') {
       throw new BadRequestException('This reservation was cancelled by the customer');
+    }
+    if (result.outcome === 'too_early') {
+      throw new BadRequestException(
+        'Pickup has not started yet. Collection can only be confirmed during the scheduled pickup window.',
+      );
     }
     if (result.outcome === 'expired') {
       throw new BadRequestException(
@@ -590,7 +644,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Only customers can cancel their own reservations');
     }
 
-    const now = new Date();
+    const now = this.getNow();
 
     const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.reservation.findUnique({

@@ -8,8 +8,8 @@ Next.js 16.5 (App Router, Turbopack, Cache Components) + React 19 + TypeScript +
 - `/offers` — Explore Offers discovery page with URL-synchronized filters (browser Back/Forward safe), separate draft/applied text search, `AbortController` request cancellation, category chips, `₺` price cap, and pagination.
 - `/offers/[id]` — Offer details, partner info, `Europe/Istanbul (TRT)` pickup window, quantity selector, and instant reservation with copyable `LC-XXXXXX` pickup code.
 - `/login` & `/register` — HttpOnly cookie authentication with strict internal `next` redirect sanitization, quick-fill buttons for all 4 Turkish demo Partner kitchens, and Customer/Partner onboarding with storefront photo upload.
-- `/dashboard` — Customer Dashboard showing locked-in savings from historical unit price snapshots, active `LC-XXXXXX` pickup codes, self-service cancellation, and paginated history (`PICKED_UP`, `CANCELLED`, `EXPIRED`).
-- `/partner` — Partner Studio with live DB-aggregated KPIs, **Counter Pickup Verification** (`LC-XXXXXX` code entry), offer lifecycle management, paginated customer reservations, and business profile editing.
+- `/dashboard` — Customer Dashboard showing locked-in savings from historical unit price snapshots, server-paginated active `LC-XXXXXX` pickup codes, self-service cancellation, and paginated history (`PICKED_UP`, `CANCELLED`, `EXPIRED`).
+- `/partner` — Partner Studio with live DB-aggregated KPIs, **Counter Pickup Verification** (`LC-XXXXXX` code entry during the scheduled pickup window), server-paginated offer lifecycle management, paginated customer reservations, and business profile editing.
 - `/partner/offers/new` & `/partner/offers/[id]/edit` — Offer create/edit forms with TRY-to-kuruş conversion, explicit `Europe/Istanbul (UTC+3)` pickup inputs, client-side compressed image upload (with strict MIME & size validation), explicit image removal (`null`), and live card preview.
 
 ## Scripts

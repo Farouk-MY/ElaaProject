@@ -87,18 +87,29 @@ describe('OffersService (unit)', () => {
 
   it('blocks partner from changing status of another business offer', async () => {
     const { service, prismaMock } = buildService();
-    prismaMock.offer.findUnique.mockResolvedValue({
-      id: 'offer-other',
-      businessId: 'biz-other',
-      status: OfferStatus.ACTIVE,
-      pickupEndAt: new Date(futureEnd),
-    });
+    const txMock = {
+      $queryRaw: vi.fn().mockResolvedValue([
+        {
+          id: 'offer-other',
+          businessId: 'biz-other',
+          status: OfferStatus.ACTIVE,
+          pickupEndAt: new Date(futureEnd),
+        },
+      ]),
+      offer: {
+        update: vi.fn(),
+      },
+    };
+    prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof txMock) => Promise<unknown>) =>
+      fn(txMock),
+    );
 
     await expect(
       service.updateOfferStatus(createMockPartner('biz-1'), 'offer-other', {
         status: OfferStatus.PAUSED,
       }),
     ).rejects.toThrow(ForbiddenException);
+    expect(txMock.offer.update).not.toHaveBeenCalled();
   });
 
   it('hides DRAFT, PAUSED, and ARCHIVED offers from public visitors and non-owning partners', async () => {

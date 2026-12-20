@@ -7,6 +7,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import EmbeddedPostgres from 'embedded-postgres';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { vi } from 'vitest';
 
 // Ensure English PostgreSQL status messages on non-English hosts (e.g. de-DE Windows)
 process.env.LC_ALL = 'C';
@@ -510,6 +511,25 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({ pickupCode: reservationB1.pickupCode })
       .expect(404);
 
+    // Offer A pickupStartAt is 30m in the future -> verifying BEFORE pickupStartAt MUST fail with 400 and keep status RESERVED
+    const tooEarlyRes = await request(server)
+      .post('/api/v1/reservations/verify-pickup')
+      .set('Cookie', partnerACookie)
+      .send({ pickupCode: reservationB1.pickupCode })
+      .expect(400);
+    expect(String(tooEarlyRes.body.message)).toMatch(/has not started yet/i);
+
+    const stillReserved = await prisma.reservation.findUniqueOrThrow({
+      where: { id: reservationB1.id },
+    });
+    expect(stillReserved.status).toBe('RESERVED');
+
+    // Open Offer A's pickup window so current time is inside [pickupStartAt, pickupEndAt)
+    await prisma.offer.update({
+      where: { id: offerId },
+      data: { pickupStartAt: new Date(Date.now() - 5 * 60 * 1000) },
+    });
+
     // Partner A verifies pickup using lowercase + extra whitespace input -> normalized & confirmed!
     const messyCode = `  ${reservationB1.pickupCode.toLowerCase().replace('-', ' ')}  `;
     const verifyRes = await request(server)
@@ -605,7 +625,356 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     expect(logoutRes.headers['set-cookie'][0]).toContain('lastcall_token=;');
   });
 
-  it('DatabaseBootstrapService is idempotent, protects customer email collisions, and never overwrites edited offers', async () => {
+  it('enforces exact pickupStartAt / pickupEndAt boundaries, invalid codes, cross-business isolation, and concurrent verification atomicity', async () => {
+    const server = app.getHttpServer();
+    const [{ PrismaService }, { ReservationsService }] = await Promise.all([
+      import('../src/prisma/prisma.service.js'),
+      import('../src/reservations/reservations.service.js'),
+    ]);
+
+    const prisma = app.get(PrismaService);
+    const reservationsService = app.get(ReservationsService);
+
+    // Register isolated Partner W, Partner X, and Customer W for deterministic pickup boundary checks
+    const partnerWReg = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Hakan',
+        lastName: 'Arslan',
+        email: 'partner-window@lastcall.com.tr',
+        password: 'StrongPassword123!',
+        role: 'PARTNER',
+        business: {
+          name: 'Beşiktaş Börek Evi',
+          description: 'Fresh hand-rolled börek baked daily in Beşiktaş.',
+          phone: '+90 212 310 22 40',
+          address: 'Barbaros Bulvarı No:21, Beşiktaş',
+          city: 'Istanbul',
+        },
+      })
+      .expect(201);
+    const partnerWCookie = extractCookie(partnerWReg.headers['set-cookie']);
+
+    const partnerXReg = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Can',
+        lastName: 'Öztürk',
+        email: 'partner-other-window@lastcall.com.tr',
+        password: 'StrongPassword123!',
+        role: 'PARTNER',
+        business: {
+          name: 'Moda Kahve & Pasta',
+          description: 'Specialty coffee and surplus pastries in Kadıköy.',
+          phone: '+90 216 330 44 10',
+          address: 'Moda Caddesi No:88, Kadıköy',
+          city: 'Istanbul',
+        },
+      })
+      .expect(201);
+    const partnerXCookie = extractCookie(partnerXReg.headers['set-cookie']);
+
+    const customerWReg = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Deniz',
+        lastName: 'Şahin',
+        email: 'customer-window@lastcall.com.tr',
+        password: 'StrongPassword123!',
+        role: 'CUSTOMER',
+      })
+      .expect(201);
+    const customerWCookie = extractCookie(customerWReg.headers['set-cookie']);
+
+    const windowStart = new Date(Date.now() + 60 * 60 * 1000);
+    const windowEnd = new Date(Date.now() + 3 * 60 * 60 * 1000);
+
+    const offerRes = await request(server)
+      .post('/api/v1/offers')
+      .set('Cookie', partnerWCookie)
+      .send({
+        title: 'Boundary Check Börek Box',
+        description: 'Warm spinach and cheese börek portions ready during the pickup window.',
+        category: 'BAKERY',
+        originalPriceKurus: 25000,
+        discountedPriceKurus: 10000,
+        totalQuantity: 10,
+        pickupStartAt: windowStart.toISOString(),
+        pickupEndAt: windowEnd.toISOString(),
+        status: 'ACTIVE',
+      })
+      .expect(201);
+    const windowOfferId = offerRes.body.offer.id as string;
+
+    // Create 5 reservations for each distinct boundary and concurrency case
+    const createRes = async () => {
+      const r = await request(server)
+        .post('/api/v1/reservations')
+        .set('Cookie', customerWCookie)
+        .send({ offerId: windowOfferId, quantity: 1 })
+        .expect(201);
+      return r.body.reservation as { id: string; pickupCode: string };
+    };
+
+    const resExactStart = await createRes();
+    const resMidWindow = await createRes();
+    const resExactEnd = await createRes();
+    const resAfterEnd = await createRes();
+    const resConcurrent = await createRes();
+
+    const clockSpy = vi.spyOn(
+      reservationsService as unknown as { getNow: () => Date },
+      'getNow',
+    );
+
+    try {
+      // 1. Before pickup window (pickupStartAt - 1ms) -> 400 and stays RESERVED
+      clockSpy.mockReturnValue(new Date(windowStart.getTime() - 1));
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resExactStart.pickupCode })
+        .expect(400);
+      const afterEarly = await prisma.reservation.findUniqueOrThrow({
+        where: { id: resExactStart.id },
+      });
+      expect(afterEarly.status).toBe('RESERVED');
+
+      // 2. Exactly at pickupStartAt boundary (now === pickupStartAt) -> 200 PICKED_UP
+      clockSpy.mockReturnValue(new Date(windowStart.getTime()));
+      const exactStartOk = await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resExactStart.pickupCode })
+        .expect(200);
+      expect(exactStartOk.body.reservation.status).toBe('PICKED_UP');
+
+      // 3. Already picked-up reservation -> 409 Conflict
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resExactStart.pickupCode })
+        .expect(409);
+
+      // 4. During pickup window -> 200 PICKED_UP
+      const midTime = new Date(windowStart.getTime() + 60 * 60 * 1000);
+      clockSpy.mockReturnValue(midTime);
+      const midOk = await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resMidWindow.pickupCode })
+        .expect(200);
+      expect(midOk.body.reservation.status).toBe('PICKED_UP');
+
+      // 5. Invalid format -> 400; valid-format unknown code -> 404
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: 'NOT-A-CODE' })
+        .expect(400);
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: 'LC-999999' })
+        .expect(404);
+
+      // 6. Code belonging to another business -> uniform 404
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerXCookie)
+        .send({ pickupCode: resConcurrent.pickupCode })
+        .expect(404);
+
+      // 7. Concurrent verification attempts (5 parallel requests) -> exactly 1 succeeds (200), 4 fail (409)
+      const parallelVerifications = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          request(server)
+            .post('/api/v1/reservations/verify-pickup')
+            .set('Cookie', partnerWCookie)
+            .send({ pickupCode: resConcurrent.pickupCode }),
+        ),
+      );
+      expect(parallelVerifications.filter((r) => r.status === 200)).toHaveLength(1);
+      expect(parallelVerifications.filter((r) => r.status === 409)).toHaveLength(4);
+
+      // 8. Exactly at pickupEndAt boundary (now === pickupEndAt) -> 400 & transitions to EXPIRED
+      clockSpy.mockReturnValue(new Date(windowEnd.getTime()));
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resExactEnd.pickupCode })
+        .expect(400);
+      const afterExactEnd = await prisma.reservation.findUniqueOrThrow({
+        where: { id: resExactEnd.id },
+      });
+      expect(afterExactEnd.status).toBe('EXPIRED');
+
+      // 9. After pickupEndAt (pickupEndAt + 1ms) -> 400 & transitions to EXPIRED
+      clockSpy.mockReturnValue(new Date(windowEnd.getTime() + 1));
+      await request(server)
+        .post('/api/v1/reservations/verify-pickup')
+        .set('Cookie', partnerWCookie)
+        .send({ pickupCode: resAfterEnd.pickupCode })
+        .expect(400);
+      const afterPastEnd = await prisma.reservation.findUniqueOrThrow({
+        where: { id: resAfterEnd.id },
+      });
+      expect(afterPastEnd.status).toBe('EXPIRED');
+    } finally {
+      clockSpy.mockRestore();
+    }
+  });
+
+  it('paginates partner offers and customer active reservations accurately across pages with status filters', async () => {
+    const server = app.getHttpServer();
+
+    const partnerPReg = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Emre',
+        lastName: 'Korkmaz',
+        email: 'partner-paging@lastcall.com.tr',
+        password: 'StrongPassword123!',
+        role: 'PARTNER',
+        business: {
+          name: 'Cihangir Fırın & Cafe',
+          description: 'Multi-offer neighborhood kitchen testing server pagination.',
+          phone: '+90 212 244 88 99',
+          address: 'Sıraselviler Caddesi No:55, Beyoğlu',
+          city: 'Istanbul',
+        },
+      })
+      .expect(201);
+    const partnerPCookie = extractCookie(partnerPReg.headers['set-cookie']);
+
+    const customerPReg = await request(server)
+      .post('/api/v1/auth/register')
+      .send({
+        firstName: 'Selma',
+        lastName: 'Çelik',
+        email: 'customer-paging@lastcall.com.tr',
+        password: 'StrongPassword123!',
+        role: 'CUSTOMER',
+      })
+      .expect(201);
+    const customerPCookie = extractCookie(customerPReg.headers['set-cookie']);
+
+    const startIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const endIso = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
+
+    // Create 13 offers (9 ACTIVE, 4 DRAFT) to exceed a 10-item page size
+    const activeOfferIds: string[] = [];
+    for (let i = 1; i <= 13; i += 1) {
+      const status = i <= 9 ? 'ACTIVE' : 'DRAFT';
+      const created = await request(server)
+        .post('/api/v1/offers')
+        .set('Cookie', partnerPCookie)
+        .send({
+          title: `Paginated Surplus Basket #${String(i).padStart(2, '0')}`,
+          description: 'Freshly boxed surplus food item for pagination verification.',
+          category: 'BAKERY',
+          originalPriceKurus: 20000,
+          discountedPriceKurus: 9000,
+          totalQuantity: 5,
+          pickupStartAt: startIso,
+          pickupEndAt: endIso,
+          status,
+        })
+        .expect(201);
+      if (status === 'ACTIVE') {
+        activeOfferIds.push(created.body.offer.id as string);
+      }
+    }
+
+    // Verify partner offers page 1 and page 2 are complete and disjoint
+    const offersPage1 = await request(server)
+      .get('/api/v1/offers/partner/me?page=1&limit=10')
+      .set('Cookie', partnerPCookie)
+      .expect(200);
+    expect(offersPage1.body.items).toHaveLength(10);
+    expect(offersPage1.body.meta).toMatchObject({
+      page: 1,
+      limit: 10,
+      total: 13,
+      totalPages: 2,
+      hasNextPage: true,
+      hasPrevPage: false,
+    });
+
+    const offersPage2 = await request(server)
+      .get('/api/v1/offers/partner/me?page=2&limit=10')
+      .set('Cookie', partnerPCookie)
+      .expect(200);
+    expect(offersPage2.body.items).toHaveLength(3);
+    expect(offersPage2.body.meta).toMatchObject({
+      page: 2,
+      limit: 10,
+      total: 13,
+      totalPages: 2,
+      hasNextPage: false,
+      hasPrevPage: true,
+    });
+
+    const offerIdsP1 = new Set(offersPage1.body.items.map((o: { id: string }) => o.id));
+    for (const item of offersPage2.body.items as Array<{ id: string }>) {
+      expect(offerIdsP1.has(item.id)).toBe(false);
+    }
+
+    // Verify server-side status filter works cleanly with pagination
+    const draftOffers = await request(server)
+      .get('/api/v1/offers/partner/me?status=DRAFT&page=1&limit=10')
+      .set('Cookie', partnerPCookie)
+      .expect(200);
+    expect(draftOffers.body.items).toHaveLength(4);
+    expect(draftOffers.body.meta.total).toBe(4);
+    expect(draftOffers.body.meta.totalPages).toBe(1);
+
+    // Create 12 active reservations for Customer P to exceed a 10-item active page size
+    for (let i = 0; i < 12; i += 1) {
+      const targetOfferId = activeOfferIds[i % activeOfferIds.length];
+      await request(server)
+        .post('/api/v1/reservations')
+        .set('Cookie', customerPCookie)
+        .send({ offerId: targetOfferId, quantity: 1 })
+        .expect(201);
+    }
+
+    const activePage1 = await request(server)
+      .get('/api/v1/reservations/my?scope=active&page=1&limit=10')
+      .set('Cookie', customerPCookie)
+      .expect(200);
+    expect(activePage1.body.items).toHaveLength(10);
+    expect(activePage1.body.meta).toMatchObject({
+      page: 1,
+      limit: 10,
+      total: 12,
+      totalPages: 2,
+      hasNextPage: true,
+      hasPrevPage: false,
+    });
+    expect(activePage1.body.summary.activeCount).toBe(12);
+
+    const activePage2 = await request(server)
+      .get('/api/v1/reservations/my?scope=active&page=2&limit=10')
+      .set('Cookie', customerPCookie)
+      .expect(200);
+    expect(activePage2.body.items).toHaveLength(2);
+    expect(activePage2.body.meta).toMatchObject({
+      page: 2,
+      limit: 10,
+      total: 12,
+      totalPages: 2,
+      hasNextPage: false,
+      hasPrevPage: true,
+    });
+
+    const activeIdsP1 = new Set(activePage1.body.items.map((r: { id: string }) => r.id));
+    for (const item of activePage2.body.items as Array<{ id: string }>) {
+      expect(activeIdsP1.has(item.id)).toBe(false);
+    }
+  });
+
+  it('DatabaseBootstrapService is idempotent, protects customer & unrelated partner collisions, and never overwrites edited offers', async () => {
     const { DatabaseBootstrapService } = await import(
       '../src/prisma/database-bootstrap.service.js'
     );
@@ -614,34 +983,87 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const bootstrapper = app.get(DatabaseBootstrapService);
     const prisma = app.get(PrismaService);
 
-    // Pre-create a CUSTOMER with one of the demo emails to verify collision guard
-    const collidingEmail = 'market@demo.lastcall.com.tr';
+    // 1. Pre-create a CUSTOMER with one of the demo emails to verify role collision guard
+    const collidingCustomerEmail = 'market@demo.lastcall.com.tr';
     await prisma.user.create({
       data: {
         firstName: 'Real',
         lastName: 'Customer',
-        email: collidingEmail,
+        email: collidingCustomerEmail,
         passwordHash: 'scrypt:00:00',
         role: 'CUSTOMER',
+      },
+    });
+
+    // 2. Pre-create an unrelated real PARTNER with another demo email owning a different business + own offer
+    const collidingPartnerEmail = 'kitchen@demo.lastcall.com.tr';
+    const unrelatedPartner = await prisma.user.create({
+      data: {
+        firstName: 'Real',
+        lastName: 'Restaurateur',
+        email: collidingPartnerEmail,
+        passwordHash: 'scrypt:00:00',
+        role: 'PARTNER',
+        business: {
+          create: {
+            name: 'Galata Real Kitchen',
+            description: 'Independent real partner business that must never be modified.',
+            phone: '+90 212 999 00 11',
+            address: 'Galata Kulesi Sokak No:9',
+            city: 'Istanbul',
+          },
+        },
+      },
+      include: { business: true },
+    });
+    const unrelatedBizId = unrelatedPartner.business!.id;
+    const unrelatedOffer = await prisma.offer.create({
+      data: {
+        businessId: unrelatedBizId,
+        title: 'Galata House Special Plate',
+        description: 'Existing partner offer that must remain intact.',
+        category: 'MEALS',
+        originalPriceKurus: 35000,
+        discountedPriceKurus: 15000,
+        discountBasisPoints: 5714,
+        totalQuantity: 4,
+        availableQuantity: 4,
+        pickupStartAt: new Date(Date.now() + 60 * 60 * 1000),
+        pickupEndAt: new Date(Date.now() + 4 * 60 * 60 * 1000),
+        status: 'ACTIVE',
       },
     });
 
     const customersBefore = await prisma.user.count({ where: { role: 'CUSTOMER' } });
 
     const firstRun = await bootstrapper.bootstrapInitialPartners();
-    expect(firstRun.partnersEnsured).toBe(3); // 3 clean partners; 1 skipped due to CUSTOMER email collision
+    expect(firstRun.partnersEnsured).toBe(2); // 2 clean demo partners; 1 skipped CUSTOMER, 1 skipped unrelated PARTNER
     expect(firstRun.partnersSkippedRoleMismatch).toBe(1);
-    expect(firstRun.offersInserted).toBe(8);
+    expect(firstRun.partnersSkippedBusinessMismatch).toBe(1);
+    expect(firstRun.offersInserted).toBe(6); // Altın Fırın (4) + Alsancak Baklava (2)
 
     // Verify no Business was attached to the colliding CUSTOMER
     const collidingCustomer = await prisma.user.findUniqueOrThrow({
-      where: { email: collidingEmail },
+      where: { email: collidingCustomerEmail },
       include: { business: true },
     });
     expect(collidingCustomer.role).toBe('CUSTOMER');
     expect(collidingCustomer.business).toBeNull();
 
-    // Modify one demo offer's price & move its window into the past; repeated bootstrap must NOT overwrite it
+    // Verify unrelated PARTNER business info, offers, and inventory were NOT modified and zero demo offers were attached
+    const unrelatedAfter = await prisma.business.findUniqueOrThrow({
+      where: { id: unrelatedBizId },
+      include: { offers: true },
+    });
+    expect(unrelatedAfter.name).toBe('Galata Real Kitchen');
+    expect(unrelatedAfter.description).toBe(
+      'Independent real partner business that must never be modified.',
+    );
+    expect(unrelatedAfter.offers).toHaveLength(1);
+    expect(unrelatedAfter.offers[0].id).toBe(unrelatedOffer.id);
+    expect(unrelatedAfter.offers[0].discountedPriceKurus).toBe(15000);
+
+    // 3 & 4. Legitimate demo business with modified offer -> repeated bootstrap must NOT overwrite it
     const altinFirin = await prisma.business.findFirstOrThrow({
       where: { name: 'Altın Fırın' },
       include: { offers: true },
@@ -656,18 +1078,24 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       where: { id: editedOffer.id },
       data: {
         discountedPriceKurus: 11100,
+        availableQuantity: 2,
         pickupStartAt: customPastStart,
         pickupEndAt: customPastEnd,
       },
     });
 
+    // 5. Repeated bootstrap execution -> 100% idempotent
     const secondRun = await bootstrapper.bootstrapInitialPartners();
+    expect(secondRun.partnersEnsured).toBe(2);
+    expect(secondRun.partnersSkippedRoleMismatch).toBe(1);
+    expect(secondRun.partnersSkippedBusinessMismatch).toBe(1);
     expect(secondRun.offersInserted).toBe(0);
 
     const offerAfterSecondRun = await prisma.offer.findUniqueOrThrow({
       where: { id: editedOffer.id },
     });
     expect(offerAfterSecondRun.discountedPriceKurus).toBe(11100);
+    expect(offerAfterSecondRun.availableQuantity).toBe(2);
     expect(offerAfterSecondRun.pickupEndAt.getTime()).toBe(customPastEnd.getTime());
 
     const customersAfter = await prisma.user.count({ where: { role: 'CUSTOMER' } });

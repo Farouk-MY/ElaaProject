@@ -63,6 +63,7 @@ describe('DatabaseBootstrapService & initial-partners.json validation', () => {
     const spy = vi.spyOn(service, 'bootstrapInitialPartners').mockResolvedValue({
       partnersEnsured: 0,
       partnersSkippedRoleMismatch: 0,
+      partnersSkippedBusinessMismatch: 0,
       offersInserted: 0,
     });
 
@@ -72,11 +73,18 @@ describe('DatabaseBootstrapService & initial-partners.json validation', () => {
     try {
       process.env.NODE_ENV = 'production';
       delete process.env.VITEST;
-      delete process.env.DB_BOOTSTRAP_PARTNERS;
 
+      // Missing flag -> disabled
+      delete process.env.DB_BOOTSTRAP_PARTNERS;
       await service.onApplicationBootstrap();
       expect(spy).not.toHaveBeenCalled();
 
+      // Explicit "false" -> disabled
+      process.env.DB_BOOTSTRAP_PARTNERS = 'false';
+      await service.onApplicationBootstrap();
+      expect(spy).not.toHaveBeenCalled();
+
+      // Explicit "true" -> enabled
       process.env.DB_BOOTSTRAP_PARTNERS = 'true';
       await service.onApplicationBootstrap();
       expect(spy).toHaveBeenCalledTimes(1);
@@ -88,6 +96,103 @@ describe('DatabaseBootstrapService & initial-partners.json validation', () => {
       } else {
         delete process.env.DB_BOOTSTRAP_PARTNERS;
       }
+    }
+  });
+
+  it('skips existing CUSTOMER, unrelated PARTNER business, and PARTNER without business without attaching demo offers', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'lastcall-bootstrap-guard-'));
+    try {
+      const valid = await loadInitialPartners();
+      const subsetFile = join(tempDir, 'subset.json');
+      writeFileSync(subsetFile, JSON.stringify(valid.slice(0, 3)), 'utf8');
+
+      // Partner 0: existing CUSTOMER with demo email
+      // Partner 1: existing PARTNER owning an unrelated business
+      // Partner 2: existing PARTNER owning the legitimate demo business
+      const executeRaw = vi
+        .fn()
+        // Partner 0 user insert -> conflict (0)
+        .mockResolvedValueOnce(0)
+        // Partner 1 user insert -> conflict (0)
+        .mockResolvedValueOnce(0)
+        // Partner 2 user insert -> conflict (0)
+        .mockResolvedValueOnce(0)
+        // Partner 2 offers (2 offers in JSON) -> 1 missing inserted, 1 already exists
+        .mockResolvedValueOnce(1)
+        .mockResolvedValueOnce(0);
+
+      const queryRaw = vi
+        .fn()
+        // Partner 0 user select -> CUSTOMER
+        .mockResolvedValueOnce([{ id: 'u-cust', role: 'CUSTOMER' }])
+        // Partner 1 user select -> PARTNER
+        .mockResolvedValueOnce([{ id: 'u-other-partner', role: 'PARTNER' }])
+        // Partner 1 existing business -> different business name
+        .mockResolvedValueOnce([{ id: 'biz-unrelated', name: 'Galata Real Kitchen', city: 'Istanbul' }])
+        // Partner 2 user select -> PARTNER
+        .mockResolvedValueOnce([{ id: 'u-legit-demo', role: 'PARTNER' }])
+        // Partner 2 existing business -> exact demo identity match
+        .mockResolvedValueOnce([
+          {
+            id: 'biz-demo-2',
+            name: valid[2].business.name,
+            city: valid[2].business.city,
+          },
+        ]);
+
+      const prismaMock = {
+        $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({ $executeRaw: executeRaw, $queryRaw: queryRaw }),
+        ),
+      } as unknown as PrismaService;
+
+      const service = new DatabaseBootstrapService(prismaMock);
+      const summary = await service.bootstrapInitialPartners(subsetFile);
+
+      expect(summary).toEqual({
+        partnersEnsured: 1,
+        partnersSkippedRoleMismatch: 1,
+        partnersSkippedBusinessMismatch: 1,
+        offersInserted: 1,
+      });
+      // Exactly 3 user inserts + 2 offer inserts for legitimate Partner 2; zero inserts for Partner 0 or Partner 1
+      expect(executeRaw).toHaveBeenCalledTimes(5);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips an existing PARTNER account with no Business profile instead of attaching a demo business', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'lastcall-bootstrap-nobiz-'));
+    try {
+      const valid = await loadInitialPartners();
+      const singleFile = join(tempDir, 'single.json');
+      writeFileSync(singleFile, JSON.stringify([valid[0]]), 'utf8');
+
+      const executeRaw = vi.fn().mockResolvedValueOnce(0);
+      const queryRaw = vi
+        .fn()
+        .mockResolvedValueOnce([{ id: 'u-orphan-partner', role: 'PARTNER' }])
+        .mockResolvedValueOnce([]); // no existing business row
+
+      const prismaMock = {
+        $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({ $executeRaw: executeRaw, $queryRaw: queryRaw }),
+        ),
+      } as unknown as PrismaService;
+
+      const service = new DatabaseBootstrapService(prismaMock);
+      const summary = await service.bootstrapInitialPartners(singleFile);
+
+      expect(summary).toEqual({
+        partnersEnsured: 0,
+        partnersSkippedRoleMismatch: 0,
+        partnersSkippedBusinessMismatch: 1,
+        offersInserted: 0,
+      });
+      expect(executeRaw).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

@@ -27,6 +27,7 @@ import {
   type AppliedOfferFilters,
   type OfferSortBy,
 } from "@/lib/offer-filters";
+import { clampPageToTotalPages, dedupeById } from "@/lib/pagination";
 import type { OfferCategory, OfferItem, PaginationMeta } from "@/lib/types";
 
 const CATEGORIES: Array<{ value: OfferCategory | ""; label: string }> = [
@@ -120,9 +121,18 @@ export function ExploreOffersClient() {
       )
       .then((res) => {
         if (activeRequestIdRef.current !== currentId) return;
+        const clampedPage = clampPageToTotalPages(applied.page, res.meta);
+        if (clampedPage !== applied.page) {
+          const qs = serializeOfferFiltersToQueryString({
+            ...applied,
+            page: clampedPage,
+          });
+          router.replace(`/offers${qs ? `?${qs}` : ""}`, { scroll: false });
+          return;
+        }
         setResultState({
           settledKey: requestKey,
-          offers: res.items,
+          offers: dedupeById(res.items),
           meta: res.meta,
           error: null,
         });
@@ -143,7 +153,7 @@ export function ExploreOffersClient() {
     return () => {
       controller.abort();
     };
-  }, [applied, requestKey]);
+  }, [applied, requestKey, router]);
 
   function commitFilters(overrides: Partial<AppliedOfferFilters>) {
     const next: AppliedOfferFilters = {
