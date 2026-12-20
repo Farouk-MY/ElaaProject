@@ -3,6 +3,12 @@ import { describe, it } from "node:test";
 import { sanitizeRedirectPath } from "../auth-redirect.ts";
 import { shouldClearSessionOnError } from "../auth-session.ts";
 import {
+  evaluatePasswordStrength,
+  validateLoginField,
+  validateRegisterAccountFields,
+  validateRegisterBusinessFields,
+} from "../auth-validation.ts";
+import {
   calculateDiscountPercent,
   formatDateTimeShort,
   formatPickupWindow,
@@ -243,5 +249,72 @@ describe("Pagination helpers (records beyond page 1, clamping, filter resets & d
       formatPageSummary({ page: 2, totalPages: 2, total: 14 }, "active"),
       "Page 2 of 2 (14 active)",
     );
+  });
+});
+
+describe("Auth form validation & password strength meter", () => {
+  it("scores password strength accurately while matching the 8-char backend minimum", () => {
+    assert.deepEqual(
+      {
+        score: evaluatePasswordStrength("").score,
+        label: evaluatePasswordStrength("").label,
+        meetsMinimum: evaluatePasswordStrength("").meetsMinimum,
+      },
+      { score: 0, label: "Too short", meetsMinimum: false },
+    );
+    assert.equal(evaluatePasswordStrength("abc123").meetsMinimum, false);
+    assert.equal(evaluatePasswordStrength("abcdefgh").label, "Fair");
+    assert.equal(evaluatePasswordStrength("abcdefgh").meetsMinimum, true);
+    assert.equal(evaluatePasswordStrength("Abcdefg1").label, "Good");
+    assert.equal(evaluatePasswordStrength("Abcdefg1!").label, "Strong");
+    assert.equal(evaluatePasswordStrength("Abcdefg1!").score, 4);
+  });
+
+  it("validates login fields, optional registration phone, password match, and business fields", () => {
+    assert.ok(validateLoginField("email", "not-an-email"));
+    assert.equal(validateLoginField("email", "user@example.com.tr"), null);
+    assert.ok(validateLoginField("password", ""));
+    assert.equal(validateLoginField("password", "x"), null);
+
+    const accountErrors = validateRegisterAccountFields({
+      firstName: "A",
+      lastName: "Yılmaz",
+      email: "bad-email",
+      phone: "123",
+      password: "Password1!",
+      confirmPassword: "Password2!",
+    });
+    assert.ok(accountErrors["reg-first-name"]);
+    assert.equal(accountErrors["reg-last-name"], undefined);
+    assert.ok(accountErrors["reg-email"]);
+    assert.ok(accountErrors["reg-phone"]);
+    assert.equal(accountErrors["reg-password"], undefined);
+    assert.ok(accountErrors["reg-confirm-password"]);
+
+    const cleanAccount = validateRegisterAccountFields({
+      firstName: "Elif",
+      lastName: "Yılmaz",
+      email: "elif@example.com.tr",
+      phone: "",
+      password: "Password1!",
+      confirmPassword: "Password1!",
+    });
+    assert.deepEqual(cleanAccount, {});
+
+    const bizErrors = validateRegisterBusinessFields({
+      businessName: "K",
+      businessCity: "I",
+      businessAddress: "No 1",
+      businessPhone: "123",
+      businessDescription: "Too short",
+      businessImageUrl: "",
+      imageUploadError: "File exceeds 10 MB",
+    });
+    assert.ok(bizErrors["biz-name"]);
+    assert.ok(bizErrors["biz-city"]);
+    assert.ok(bizErrors["biz-address"]);
+    assert.ok(bizErrors["biz-phone"]);
+    assert.ok(bizErrors["biz-description"]);
+    assert.equal(bizErrors["biz-image"], "File exceeds 10 MB");
   });
 });
