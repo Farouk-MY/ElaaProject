@@ -43,6 +43,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       password: TEST_DB_PASS,
       port: TEST_PG_PORT,
       persistent: false,
+      autoRehydrateSymlinks: true,
       initdbFlags: ['--locale=C', '--lc-messages=C', '--encoding=UTF8'],
     });
 
