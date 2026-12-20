@@ -139,15 +139,21 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 *(Optional for local demos: set `DB_BOOTSTRAP_PARTNERS=true` in `.env` if you want the 4 Turkish demo partner accounts and 10 initial offers seeded automatically on startup. All PostgreSQL credentials come from this single root `.env`. Never commit `.env`.)*
 
-### 2. Validate, Build, and Start All Services
+### 2. Validate Configuration, Build Images, and Start All Services
 ```bash
-docker compose config
-docker compose up --build -d
+# Validate Compose YAML and environment interpolation
+docker compose config --quiet
+
+# Build backend and frontend images
+docker compose build backend frontend
+
+# Start PostgreSQL, backend, and frontend and wait until all health checks pass
+docker compose up -d --wait
 ```
 On startup, the backend container automatically:
 1. Waits until `lastcall-postgres` reports `healthy`.
-2. Builds a URL-encoded PostgreSQL connection string from `POSTGRES_*` and applies forward-only migrations (`node scripts/prisma-env.mjs migrate deploy`).
-3. Starts the NestJS API on port `3001` (running opt-in demo partner bootstrap only when `DB_BOOTSTRAP_PARTNERS=true`), followed by the Next.js frontend on port `3000`.
+2. Builds a URL-encoded PostgreSQL connection string from `POSTGRES_*` (using internal service DNS `postgres:5432`) and applies forward-only migrations (`node scripts/prisma-env.mjs migrate deploy`).
+3. Starts the NestJS API on port `3001` (running opt-in demo partner bootstrap only when `DB_BOOTSTRAP_PARTNERS=true`), followed by the Next.js standalone frontend on port `3000`.
 
 ### 3. Access the Running Application
 | Service | URL |
@@ -157,14 +163,20 @@ On startup, the backend container automatically:
 | **Swagger / OpenAPI Docs** | http://localhost:3001/api/docs |
 | **Health Check** | http://localhost:3001/health |
 
-### Useful Docker Commands
+### 4. Inspect Health, Logs & Stop Safely
 ```bash
-docker compose ps                  # Check container health
+docker compose ps                  # Check container health status
 docker compose logs -f backend     # Follow structured JSON backend logs
+docker compose logs -f frontend    # Follow Next.js frontend logs
 docker compose restart             # Restart containers (preserves lastcall_pgdata volume)
-docker compose down                # Stop & remove containers (preserves lastcall_pgdata volume)
 ```
-*(Avoid `docker compose down -v` unless you intentionally want to destroy the persistent PostgreSQL volume.)*
+
+#### Stopping vs Removing Containers (Data Safety)
+| Command | Containers & Network | PostgreSQL Data Volume (`lastcall_pgdata`) | When to Use |
+|---------|----------------------|--------------------------------------------|-------------|
+| `docker compose stop` | Stops running containers in place (containers & network kept) | **Preserved** | Quick pause; fastest resume via `docker compose start`. |
+| `docker compose down` | Stops and removes containers and the Compose network | **Preserved** | Clean shutdown or before rebuilding; all database data stays safe. |
+| `docker compose down -v` | Stops and removes containers and the Compose network | **PERMANENTLY DELETED** | **Destructive!** Only use if you intentionally want to wipe the Compose-managed PostgreSQL data volume and start from an empty database. |
 
 ---
 
@@ -240,6 +252,7 @@ docker compose exec -T postgres pg_dump -U lastcall -Fc lastcall_db > lastcall_b
 
 | Variable | Required | Description | Example / Default |
 |----------|----------|-------------|-------------------|
+| `LASTCALL_CONTAINER_PREFIX` | No | Container name prefix in `docker-compose.yml` (override for isolated `-p` Compose projects) | `lastcall` |
 | `POSTGRES_USER` | **Yes** | PostgreSQL username | `lastcall` |
 | `POSTGRES_PASSWORD` | **Yes** | PostgreSQL password (single source of truth in `.env`) | `lastcall_local_dev_pw` |
 | `POSTGRES_DB` | **Yes** | PostgreSQL database name | `lastcall_db` |

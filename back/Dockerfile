@@ -18,10 +18,17 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-c
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY prisma ./prisma
-COPY scripts/load-root-env.mjs scripts/prisma-env.mjs ./scripts/
+COPY scripts/load-root-env.mjs scripts/prisma-env.mjs scripts/refresh-demo-windows.mjs ./scripts/
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+
+# Normalize Windows CRLF line endings & permissions in builder so runner retains node:node ownership
+RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod 0755 ./docker-entrypoint.sh
+
+# Generate Prisma Client before copying src so source-only edits reuse the cached Prisma layer
+RUN node scripts/prisma-env.mjs generate
+
 COPY src ./src
 
-RUN node scripts/prisma-env.mjs generate
 RUN npm run build
 RUN npm prune --omit=dev
 RUN node scripts/prisma-env.mjs generate
@@ -41,9 +48,7 @@ COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/prisma ./prisma
 COPY --from=builder --chown=node:node /app/scripts ./scripts
-COPY --chown=node:node docker-entrypoint.sh ./docker-entrypoint.sh
-
-RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh
+COPY --from=builder --chown=node:node /app/docker-entrypoint.sh ./docker-entrypoint.sh
 
 USER node
 
