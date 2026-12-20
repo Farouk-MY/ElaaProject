@@ -8,7 +8,6 @@
   "type": "module",
   "scripts": {
     "build": "nest build",
-    "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
@@ -20,9 +19,11 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "prisma:generate": "prisma generate",
-    "prisma:migrate:deploy": "prisma migrate deploy",
-    "db:local": "node scripts/local-pg.mjs"
+    "prisma:generate": "node scripts/prisma-env.mjs generate",
+    "prisma:migrate:deploy": "node scripts/prisma-env.mjs migrate deploy",
+    "prisma:migrate:status": "node scripts/prisma-env.mjs migrate status",
+    "db:local": "node scripts/local-pg.mjs",
+    "demo:refresh-windows": "node scripts/refresh-demo-windows.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -41,7 +42,6 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
-    "@nestjs/mau": "^0.2.6",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.0.1",
     "@types/cookie-parser": "^1.4.10",
@@ -50,10 +50,10 @@
     "@types/supertest": "^7.0.0",
     "@vitest/coverage-v8": "^4.1.2",
     "embedded-postgres": "^17.12.0-beta.19",
+    "magicast": "^0.3.5",
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
     "prettier": "^3.4.2",
-    "source-map-support": "^0.5.21",
     "supertest": "^7.0.0",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",

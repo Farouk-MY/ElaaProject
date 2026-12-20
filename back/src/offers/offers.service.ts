@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { OfferStatus, Prisma } from '@prisma/client';
+import { OfferStatus, Prisma, Role } from '@prisma/client';
 import type { AuthenticatedUser } from '../common/types/authenticated-user.type.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateOfferDto } from './dto/create-offer.dto.js';
@@ -29,11 +29,73 @@ const OFFER_INCLUDE = {
 
 type OfferWithBusiness = Prisma.OfferGetPayload<{ include: typeof OFFER_INCLUDE }>;
 
+interface LockedOfferRow {
+  id: string;
+  businessId: string;
+  originalPriceKurus: number;
+  discountedPriceKurus: number;
+  totalQuantity: number;
+  availableQuantity: number;
+  pickupStartAt: Date;
+  pickupEndAt: Date;
+  status: OfferStatus;
+}
+
+export function computeDiscountBasisPoints(
+  originalPriceKurus: number,
+  discountedPriceKurus: number,
+): number {
+  if (originalPriceKurus <= 0 || discountedPriceKurus >= originalPriceKurus) {
+    return 1;
+  }
+  const raw = Math.round(
+    ((originalPriceKurus - discountedPriceKurus) * 10_000) / originalPriceKurus,
+  );
+  return Math.max(1, Math.min(9999, raw));
+}
+
 @Injectable()
 export class OffersService {
   private readonly logger = new Logger(OffersService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async getMarketplaceStats() {
+    const now = new Date();
+    const activeAvailableWhere: Prisma.OfferWhereInput = {
+      status: OfferStatus.ACTIVE,
+      pickupEndAt: { gt: now },
+      availableQuantity: { gt: 0 },
+    };
+
+    const [activeAggregate, partnerBusinessesCount, distinctCities] = await Promise.all([
+      this.prisma.offer.aggregate({
+        where: activeAvailableWhere,
+        _count: { _all: true },
+        _avg: { discountBasisPoints: true },
+        _sum: { availableQuantity: true },
+      }),
+      this.prisma.business.count(),
+      this.prisma.business.findMany({
+        select: { city: true },
+        distinct: ['city'],
+      }),
+    ]);
+
+    const activeOffersCount = activeAggregate._count._all;
+    const avgDiscountPercent =
+      activeOffersCount > 0 && activeAggregate._avg.discountBasisPoints !== null
+        ? Math.round(activeAggregate._avg.discountBasisPoints / 100)
+        : 0;
+
+    return {
+      activeOffersCount,
+      partnerBusinessesCount,
+      citiesCount: distinctCities.length,
+      avgDiscountPercent,
+      availableBasketsCount: activeAggregate._sum.availableQuantity ?? 0,
+    };
+  }
 
   async listPublicOffers(query: QueryOffersDto) {
     const now = new Date();
@@ -72,31 +134,15 @@ export class OffersService {
 
     const sortBy = query.sortBy ?? 'pickupSoon';
 
-    if (sortBy === 'discountDesc') {
-      const allMatching = await this.prisma.offer.findMany({
-        where,
-        include: OFFER_INCLUDE,
-      });
-
-      const sorted = allMatching
-        .map((offer) => this.formatOffer(offer, now))
-        .sort((a, b) => b.discountPercent - a.discountPercent || a.discountedPriceKurus - b.discountedPriceKurus);
-
-      const total = sorted.length;
-      const items = sorted.slice(skip, skip + limit);
-
-      return {
-        items,
-        meta: this.buildPaginationMeta(page, limit, total),
-      };
-    }
-
-    const orderBy: Prisma.OfferOrderByWithRelationInput =
-      sortBy === 'priceAsc'
-        ? { discountedPriceKurus: 'asc' }
-        : sortBy === 'newest'
-          ? { createdAt: 'desc' }
-          : { pickupStartAt: 'asc' };
+    // All sort modes execute directly in PostgreSQL with stable tie-breaking by `id`
+    const orderBy: Prisma.OfferOrderByWithRelationInput[] =
+      sortBy === 'discountDesc'
+        ? [{ discountBasisPoints: 'desc' }, { discountedPriceKurus: 'asc' }, { id: 'asc' }]
+        : sortBy === 'priceAsc'
+          ? [{ discountedPriceKurus: 'asc' }, { id: 'asc' }]
+          : sortBy === 'newest'
+            ? [{ createdAt: 'desc' }, { id: 'asc' }]
+            : [{ pickupStartAt: 'asc' }, { id: 'asc' }];
 
     const [rows, total] = await Promise.all([
       this.prisma.offer.findMany({
@@ -136,7 +182,7 @@ export class OffersService {
             select: { reservations: true },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: limit,
       }),
@@ -162,8 +208,12 @@ export class OffersService {
       throw new NotFoundException('Offer not found');
     }
 
-    const isOwner = Boolean(viewer?.business && viewer.business.id === offer.businessId);
-    if (offer.status === OfferStatus.DRAFT && !isOwner) {
+    const isOwner = Boolean(
+      viewer?.role === Role.PARTNER && viewer.business && viewer.business.id === offer.businessId,
+    );
+
+    // Only ACTIVE offers are visible publicly; DRAFT, PAUSED, and ARCHIVED are restricted to the owning Partner
+    if (offer.status !== OfferStatus.ACTIVE && !isOwner) {
       throw new NotFoundException('Offer not found');
     }
 
@@ -183,6 +233,10 @@ export class OffersService {
     this.validatePickupWindow(pickupStartAt, pickupEndAt, now);
 
     const status = dto.status ?? OfferStatus.ACTIVE;
+    const discountBasisPoints = computeDiscountBasisPoints(
+      dto.originalPriceKurus,
+      dto.discountedPriceKurus,
+    );
 
     const created = await this.prisma.offer.create({
       data: {
@@ -193,6 +247,7 @@ export class OffersService {
         imageUrl: dto.imageUrl ?? null,
         originalPriceKurus: dto.originalPriceKurus,
         discountedPriceKurus: dto.discountedPriceKurus,
+        discountBasisPoints,
         totalQuantity: dto.totalQuantity,
         availableQuantity: dto.totalQuantity,
         pickupStartAt,
@@ -220,9 +275,23 @@ export class OffersService {
     const now = new Date();
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.offer.findUnique({
-        where: { id: offerId },
-      });
+      // Acquire a row-level FOR UPDATE lock to serialize offer edits with concurrent reservations and cancellations
+      const lockedRows = await tx.$queryRaw<LockedOfferRow[]>`
+        SELECT
+          "id",
+          "businessId",
+          "originalPriceKurus",
+          "discountedPriceKurus",
+          "totalQuantity",
+          "availableQuantity",
+          "pickupStartAt",
+          "pickupEndAt",
+          "status"
+        FROM "Offer"
+        WHERE "id" = ${offerId}
+        FOR UPDATE
+      `;
+      const existing = lockedRows[0];
 
       if (!existing) {
         throw new NotFoundException('Offer not found');
@@ -235,8 +304,14 @@ export class OffersService {
       const nextOriginalPrice = dto.originalPriceKurus ?? existing.originalPriceKurus;
       const nextDiscountedPrice = dto.discountedPriceKurus ?? existing.discountedPriceKurus;
       this.validatePricing(nextOriginalPrice, nextDiscountedPrice);
+      const nextDiscountBasisPoints = computeDiscountBasisPoints(
+        nextOriginalPrice,
+        nextDiscountedPrice,
+      );
 
-      const nextPickupStart = dto.pickupStartAt ? new Date(dto.pickupStartAt) : existing.pickupStartAt;
+      const nextPickupStart = dto.pickupStartAt
+        ? new Date(dto.pickupStartAt)
+        : existing.pickupStartAt;
       const nextPickupEnd = dto.pickupEndAt ? new Date(dto.pickupEndAt) : existing.pickupEndAt;
       const nextStatus = dto.status ?? existing.status;
 
@@ -245,7 +320,9 @@ export class OffersService {
       }
 
       if (nextStatus === OfferStatus.ACTIVE && nextPickupEnd <= now) {
-        throw new BadRequestException('Cannot keep or publish an offer whose pickup window has ended');
+        throw new BadRequestException(
+          'Cannot keep or publish an offer whose pickup window has ended',
+        );
       }
 
       let nextAvailableQuantity = existing.availableQuantity;
@@ -268,6 +345,7 @@ export class OffersService {
           ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
           originalPriceKurus: nextOriginalPrice,
           discountedPriceKurus: nextDiscountedPrice,
+          discountBasisPoints: nextDiscountBasisPoints,
           ...(dto.totalQuantity !== undefined
             ? {
                 totalQuantity: dto.totalQuantity,
@@ -371,9 +449,7 @@ export class OffersService {
 
   private formatOffer(offer: OfferWithBusiness, now: Date) {
     const discountPercent = Math.round(
-      ((offer.originalPriceKurus - offer.discountedPriceKurus) /
-        offer.originalPriceKurus) *
-        100,
+      ((offer.originalPriceKurus - offer.discountedPriceKurus) / offer.originalPriceKurus) * 100,
     );
     const isExpired = offer.pickupEndAt <= now;
     const isReservable =

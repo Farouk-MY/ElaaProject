@@ -32,13 +32,18 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       LOG_FORMAT: ${LOG_FORMAT:-json}
-      DB_BOOTSTRAP_PARTNERS: ${DB_BOOTSTRAP_PARTNERS:-true}
+      DB_BOOTSTRAP_PARTNERS: ${DB_BOOTSTRAP_PARTNERS:-false}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
     healthcheck:

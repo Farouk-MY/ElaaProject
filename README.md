@@ -9,77 +9,98 @@
 
 > **Save good food. Pay less. Support local kitchens.**
 >
-> **LastCall** is a full-stack food surplus marketplace built for Turkey that connects local bakeries, cafés, restaurants, pâtisseries, and grocers with customers who want to rescue fresh unsold food at **40–65% off** instead of letting it go to waste.
+> **LastCall** is a full-stack food surplus marketplace localized for **Turkey** that connects neighborhood bakeries, restaurants, dessert houses, and organic grocers with customers who want to rescue fresh unsold food at **40–65% off** instead of letting it go to waste.
 
-Customers reserve surplus baskets online with **zero booking fees**, receive an instant unique pickup code (`LC-XXXXXX`), and pay directly in **Turkish Lira (₺ TRY)** at the counter during the scheduled pickup window. Every offer, inventory count, business profile, and reservation is stored in **PostgreSQL** via **Prisma ORM** and served live through the **NestJS REST API**.
+Customers reserve surplus baskets online with **zero booking fees**, receive an instant unique pickup code (`LC-XXXXXX`), and pay directly in **Turkish Lira (`₺ TRY`)** at the counter during the scheduled **Istanbul time (`Europe/Istanbul`, UTC+3)** pickup window. There is no online payment gateway in this MVP. All amounts are stored accurately as integer **kuruş** (`1 ₺ = 100 kuruş`) in **PostgreSQL 17** via **Prisma ORM**.
 
 ---
 
 ## Visual Tour of the Website
 
 ### 1. Public Marketplace Homepage
-Live hero metrics (`Live avg. savings`, `Active offers now`, `Local partners`), instant search by offer or city, popular food categories, and live database-backed featured surplus offers.
+Live database-aggregated hero metrics (`Live avg. savings`, `Active offers now`, `Local partners`), instant search by dish or city, popular categories, and live Turkish surplus offers.
 
 ![LastCall Public Homepage](docs/screenshots/01-homepage.png)
 
 ### 2. Explore Surplus Food Marketplace (`/offers`)
-Real-time discovery powered by `GET /api/v1/offers` with search, category filter chips (`Bakery`, `Meals`, `Pastries`, `Groceries`, `Other`), location filtering, maximum TRY (₺) price cap, in-stock filter, sorting, and pagination.
+URL-synchronized discovery powered by `GET /api/v1/offers` (browser Back/Forward safe, `AbortController` cancellation, DB-level discount sorting) with search, category filter chips, location filtering, maximum `₺` price cap, in-stock filter, sorting, and pagination.
 
 ![LastCall Explore Surplus Offers](docs/screenshots/05-explore-marketplace.png)
 
 ### 3. Offer Details & Instant Reservation (`/offers/[id]`)
-Full offer breakdown, partner business profile, exact TRY (₺) discount calculation, pickup time window, live basket availability, quantity selector, and instant `LC-XXXXXX` pickup code confirmation.
+Full offer breakdown, partner business profile, exact `₺` discount calculation, `Europe/Istanbul (TRT)` pickup window, live basket availability, quantity selector, and instant `LC-XXXXXX` pickup code confirmation.
 
 ![LastCall Offer Details](docs/screenshots/06-offer-details.png)
 
 ### 4. Secure Authentication & Account Onboarding (`/login` & `/register`)
-HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` password verification, quick access to bootstrapped partner kitchens, and open registration to create your own Customer or Partner account.
+HttpOnly JWT cookie authentication (`lastcall_token`) with timing-safe `scrypt` password hashing, rate limiting, sanitized `next` redirects, quick-fill buttons for all four seeded Turkish partner kitchens, and open registration for Customer and Partner accounts.
 
 ![LastCall Login Page](docs/screenshots/02-login-demo.png)
 
-### 5. Customer Dashboard — Active Pickup Codes & History (`/dashboard`)
-Overview metrics (active pickups, collected orders, estimated TRY (₺) saved), copyable monospace pickup codes, self-service cancellation with automatic stock restoration, and order history.
+### 5. Customer Dashboard — Pickup Codes, Snapshots & History (`/dashboard`)
+Overview metrics (active pickups, collected orders, locked-in `₺` savings computed from reservation-time unit price snapshots), copyable `LC-XXXXXX` pickup codes, self-service cancellation with automatic stock restoration, and server-paginated history (`Collected`, `Cancelled`, `Expired`).
 
 ![LastCall Customer Dashboard](docs/screenshots/07-customer-dashboard.png)
 
-### 6. Partner Studio — Live Offers & Operations (`/partner`)
-Dedicated deep-forest business management interface for partners to publish, edit, pause, or archive offers, track recovered TRY (₺) revenue, verify customer pickup codes, and manage their business profile.
+### 6. Partner Studio — Counter Pickup Verification & Operations (`/partner`)
+Dedicated deep-forest partner workspace featuring real **Counter Pickup Verification** (partners must enter the customer's `LC-XXXXXX` code to confirm collection), DB-aggregated KPIs, offer lifecycle controls, masked uncollected codes, paginated reservation tracking, and business profile editing.
 
 ![LastCall Partner Studio](docs/screenshots/04-partner-studio.png)
 
 ### 7. Create & Edit Surplus Offers (`/partner/offers/new`)
-Guided offer creation form with **direct PC image upload** (client-side optimized) or image URL input, live TRY-to-kuruş conversion (`1 ₺ = 100 kuruş`), automatic discount calculation, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
+Guided offer form with **direct PC image upload** (strict MIME whitelist & adaptive client-side compression), explicit image removal (`null`), live TRY-to-kuruş conversion, `Europe/Istanbul (UTC+3)` pickup inputs, live marketplace card preview, and **Publish** vs **Save as Draft** controls.
 
 ![LastCall Create Surplus Offer](docs/screenshots/03-create-offer.png)
 
 ### 8. Interactive Swagger / OpenAPI Documentation (`/api/docs`)
-Self-documented REST API supporting cookie and bearer authorization testing directly from the browser.
+Self-documented REST API covering authentication, offers, marketplace stats, reservations, and `POST /api/v1/reservations/verify-pickup`.
 
 ![LastCall Swagger OpenAPI Docs](docs/screenshots/08-swagger-api.png)
 
 ---
 
-## Automatic Post-Init SQL Partner Bootstrap & Accounts
+## Core Workflows & Business Rules
 
-Instead of relying on an external `seed.mjs` script file, LastCall runs **idempotent SQL initialization** automatically right after PostgreSQL migrations succeed via [back/src/prisma/database-bootstrap.service.ts](back/src/prisma/database-bootstrap.service.ts) (`OnApplicationBootstrap`, controlled by `DB_BOOTSTRAP_PARTNERS=true` and automatically skipped during test runs).
+### Real Counter Pickup-Code Verification
+- When a customer reserves an offer, the backend generates a unique `LC-XXXXXX` pickup code visible **only** to that customer.
+- On Partner endpoints (`GET /api/v1/reservations/partner` and `GET /api/v1/businesses/me`), uncollected (`RESERVED`) pickup codes are masked as `LC-••••••` so partners cannot confirm orders without receiving the code from the customer.
+- Partners **cannot** mark an order as `PICKED_UP` by reservation UUID on `PATCH /api/v1/reservations/:id/status`. Instead, they enter the customer's code in **Counter Pickup Verification**, which calls `POST /api/v1/reservations/verify-pickup`.
+- The backend normalizes casing/whitespace, validates the code format, verifies business ownership (returning a uniform `404` for invalid or other-business codes to prevent enumeration), verifies the pickup window and status, transitions `RESERVED -> PICKED_UP` atomically, and never logs plaintext pickup codes.
 
-- **Partners & initial offers** are inserted directly into PostgreSQL with `INSERT ... ON CONFLICT DO NOTHING` / `WHERE NOT EXISTS`, so existing partner edits, custom offers, and user data are **never overwritten or duplicated** on restart.
-- **No pre-made Customer accounts** are created: you register your own **Customer** account via `/register`, and you can also register your own **Partner** business via `/register?role=PARTNER` and upload your own storefront & food photos directly from your PC (or paste any URL).
+### Complete Reservation Expiration Lifecycle (`EXPIRED`)
+- Reservation states: `RESERVED`, `PICKED_UP`, `CANCELLED`, `EXPIRED`.
+- A `RESERVED` reservation automatically expires when `now >= offer.pickupEndAt` (via a 60-second in-process sweep plus atomic on-demand transitions before listings, dashboard aggregations, pickup verification, and cancellation).
+- Atomic SQL `UPDATE ... FROM "Offer"` guards prevent races between expiration, pickup verification, and cancellation.
+- Expired reservations cannot be verified as picked up, cannot be cancelled to restore post-window stock, move automatically out of Active Reservations into History, and are reflected in Partner Studio KPIs.
 
-### Bootstrapped Partner Accounts (Password: `DemoPass123!`)
+### Concurrency, Historical Price Snapshots & Integrity
+- Both `OffersService.updateOffer` and `ReservationsService.createReservation` / `cancelReservation` acquire PostgreSQL row-level `SELECT ... FOR UPDATE` locks on the target `Offer` row, preserving `0 <= availableQuantity <= totalQuantity` even when partners edit offer stock/prices concurrently with customer reservations.
+- Every `Reservation` stores `originalUnitPriceKurus` and `discountedUnitPriceKurus` transactionally at reservation time so later offer price edits never alter historical savings or order totals.
+- PostgreSQL `CHECK` constraints enforce positive prices, `discountedPriceKurus < originalPriceKurus`, `0 <= availableQuantity <= totalQuantity`, `pickupStartAt < pickupEndAt`, and positive reservation quantities directly in the database engine.
 
-| Business Name | City | Partner Email | Category Highlights |
-|---------------|------|---------------|---------------------|
+---
+
+## Opt-In Demo Partner Bootstrap & Accounts
+
+Initial Turkish demo data lives in [back/prisma/initial-partners.json](back/prisma/initial-partners.json) and is validated and inserted idempotently via [back/src/prisma/database-bootstrap.service.ts](back/src/prisma/database-bootstrap.service.ts).
+
+- **Explicitly opt-in**: Automatic seeding runs **only** when `DB_BOOTSTRAP_PARTNERS=true` (absent/unset defaults to `false` so production deployments never seed unexpectedly).
+- **Non-destructive**: Existing partner accounts, edited offers, pickup windows, inventory, and reservations are never overwritten on startup. If an existing account with a demo email has a non-`PARTNER` role (e.g. `CUSTOMER`), bootstrap skips it safely without attaching a `Business`.
+- **No pre-made Customer accounts**: Register your own Customer account at `/register`, or register your own custom Partner business at `/register?role=PARTNER`.
+
+### Seeded Turkish Partner Accounts (Password: `DemoPass123!`)
+
+| Business Name | City | Partner Email | Initial Offers (`₺ TRY`) |
+|---------------|------|---------------|--------------------------|
 | **Altın Fırın** | Istanbul | `bakery@demo.lastcall.com.tr` | *Simit & Poğaça Morning Box* (`₺130.00`), *Village Bread & Pide Bundle* (`₺90.00`), *Mixed Bakery Surprise Box* (`₺165.00`), *Evening Pastry Selection* (`₺145.00`) |
 | **Karaköy Ev Yemekleri** | Istanbul | `kitchen@demo.lastcall.com.tr` | *Home-Style Dinner Box* (`₺210.00`), *Mantı & Meze Evening Pack* (`₺190.00`) |
 | **Alsancak Baklava & Tatlı Evi** | Izmir | `patisserie@demo.lastcall.com.tr` | *Pistachio Baklava Tasting Box (500 g)* (`₺250.00`), *Künefe & Sütlaç Dessert Duo* (`₺155.00`) |
 | **Anadolu Organik Pazar** | Ankara | `market@demo.lastcall.com.tr` | *Seasonal Produce Rescue Crate (4 kg)* (`₺130.00`), *Ezine Cheese, Olives & Deli Surprise Bag* (`₺195.00`) |
 
-### Recommended Live Walkthrough
-
-1. **Create your own Customer account**: Open http://localhost:3000/register, select **Customer Account**, register, browse all SQL-bootstrapped partner offers on `/offers`, reserve a basket to receive an instant `LC-XXXXXX` pickup code, and manage or cancel it on `/dashboard`.
-2. **Create your own Partner business & upload your own food offers**: Open http://localhost:3000/register?role=PARTNER, register your own bakery/restaurant with an uploaded storefront image from your PC, open **Partner Studio** (`/partner`), and click **Create Surplus Offer** to publish your own custom dish with your own image, title, TRY (₺) price, quantity, and pickup window.
-3. **Or sign into an existing bootstrapped Partner**: Use `/login` to test `bakery@demo.lastcall.com.tr` (`Altın Fırın`) with `DemoPass123!` and inspect incoming customer reservations and pickup confirmations.
+To explicitly extend expired pickup windows on demo offers later without resetting user data or reservations:
+```bash
+cd back && npm run demo:refresh-windows
+```
 
 ---
 
@@ -88,71 +109,18 @@ Instead of relying on an external `seed.mjs` script file, LastCall runs **idempo
 ```mermaid
 flowchart LR
     Browser["Browser (Customer / Partner)"]
-    Front["Next.js 16 Frontend\nPort 3000 (App Router + Tailwind v4)"]
-    Back["NestJS 12 REST API\nPort 3001 (JWT HttpOnly + Swagger)"]
-    DB[("PostgreSQL 17\nPort 5432 (Prisma ORM + Volume)")]
+    Front["Next.js 16 Frontend\nPort 3000 (App Router + Tailwind 4)"]
+    Back["NestJS 12 REST API\nPort 3001 (JWT HttpOnly + Rate Limit)"]
+    DB[("PostgreSQL 17\nPort 5432 (Prisma + CHECK Constraints)")]
 
     Browser -- "HTTP / UI (localhost:3000)" --> Front
     Browser -- "REST API + HttpOnly Cookie\n(localhost:3001/api/v1)" --> Back
     Front -- "Internal SSR Calls\n(http://backend:3001)" --> Back
-    Back -- "Prisma Transactions\n(kuruş & atomic stock)" --> DB
+    Back -- "Row-Locked Transactions\n(kuruş, snapshots & atomic stock)" --> DB
 ```
 
-### Technology Stack
-
-| Layer | Technologies |
-|-------|-------------|
-| **Frontend** | Next.js 16.5 (App Router, Cache Components, Turbopack), React 19, TypeScript, Tailwind CSS v4, Lucide Icons |
-| **Backend** | NestJS 12 (ESM), TypeScript 6, `class-validator`, `class-transformer`, `@nestjs/jwt`, `@nestjs/swagger` |
-| **Database** | PostgreSQL 17, Prisma ORM 6 (committed SQL migrations + idempotent non-destructive seed) |
-| **Security** | HttpOnly `SameSite=Lax` JWT cookies (zero `localStorage` tokens), timing-safe `scrypt` password hashing, role & ownership guards, public `ADMIN` registration blocked |
-| **Concurrency** | Prisma `$transaction` + atomic conditional `UPDATE ... WHERE availableQuantity >= qty` preventing overselling, double cancellation, and double pickup |
-| **Containerization** | Multi-stage `node:24-bookworm-slim` Dockerfiles, Docker Compose, named PostgreSQL volume (`lastcall_pgdata`), service health checks |
-| **Logging** | NestJS 12 structured JSON stdout logging with `X-Request-Id` correlation and sensitive field redaction (ready for future Prometheus / Grafana / Loki integration) |
-
----
-
-## Project Structure
-
-```text
-project/
-├── docs/
-│   └── screenshots/                # Live website screenshots embedded in README
-├── design-system/
-│   └── lastcall/
-│       └── MASTER.md               # UI/UX Pro Max design system tokens & WCAG rules
-├── front/                          # Next.js 16 App Router frontend
-│   ├── app/                        # /, /offers, /offers/[id], /login, /register, /dashboard, /partner/*
-│   ├── components/                 # Layout, UI primitives, offers, reservations, live hero stats
-│   ├── context/                    # AuthProvider (HttpOnly cookie session state)
-│   ├── lib/                        # API client, live sync bus, centralized copy, TRY formatters, types
-│   ├── Dockerfile
-│   └── package.json
-├── back/                           # NestJS 12 REST API backend
-│   ├── prisma/
-│   │   ├── schema.prisma           # User, Business, Offer, Reservation models & enums
-│   │   ├── initial-partners.json   # Initial partner businesses & offers loaded by DatabaseBootstrapService
-│   │   └── migrations/             # Committed SQL migrations
-│   ├── scripts/
-│   │   └── local-pg.mjs            # Optional local embedded PostgreSQL 17 helper
-│   ├── src/
-│   │   ├── auth/                   # Register, login, logout, /me, PasswordService
-│   │   ├── businesses/             # Business profile, cities, partner dashboard stats
-│   │   ├── offers/                 # Public discovery, filtering, pagination, partner CRUD & status
-│   │   ├── reservations/           # Transactional reservations, pickup codes, cancel & pickup flows
-│   │   ├── health/                 # GET /health (DB liveness probe)
-│   │   ├── prisma/                 # Singleton PrismaService + SQL DatabaseBootstrapService
-│   │   └── common/                 # Guards, decorators, IsImageSource validator, JSON logger
-│   ├── test/                       # Supertest E2E & concurrency test suite (PostgreSQL 17)
-│   ├── Dockerfile
-│   ├── docker-entrypoint.sh        # Runs migrations before starting NestJS API
-│   └── package.json
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-├── .gitattributes
-└── README.md
-```
+### Roles
+LastCall uses a two-role model: **`CUSTOMER`** and **`PARTNER`**. Public registration with an `ADMIN` role is rejected (`400`), and there is no `ADMIN` role in this MVP.
 
 ---
 
@@ -161,20 +129,25 @@ project/
 ### Prerequisites
 - Docker Desktop / Docker Engine with Docker Compose v2
 
-### 1. Configure Environment Variables
+### 1. Create `.env` from `.env.example` and Set a Strong `JWT_SECRET`
 ```bash
 cp .env.example .env
 ```
-*(Update `POSTGRES_PASSWORD` and `JWT_SECRET` in `.env` as needed; `.env` is excluded from Git by `.gitignore`.)*
-
-### 2. Build and Start All Services
+Generate a unique 64-character hex secret and set `JWT_SECRET=...` in `.env` (startup rejects missing or placeholder secrets):
 ```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+*(All PostgreSQL credentials come from this single root `.env`. Never commit `.env`.)*
+
+### 2. Validate, Build, and Start All Services
+```bash
+docker compose config
 docker compose up --build -d
 ```
 On startup, the backend container automatically:
 1. Waits until `lastcall-postgres` reports `healthy`.
-2. Applies committed Prisma migrations (`npx prisma migrate deploy`).
-3. Starts the NestJS API on port `3001`, where `DatabaseBootstrapService` reads `back/prisma/initial-partners.json` and runs idempotent SQL (`INSERT ... ON CONFLICT DO NOTHING`) to ensure initial partner businesses and offers exist in PostgreSQL (without creating fake customers or overwriting user data), followed by the Next.js frontend on port `3000`.
+2. Builds a URL-encoded PostgreSQL connection string from `POSTGRES_*` and applies forward-only migrations (`node scripts/prisma-env.mjs migrate deploy`).
+3. Starts the NestJS API on port `3001` (running opt-in demo partner bootstrap only when `DB_BOOTSTRAP_PARTNERS=true`), followed by the Next.js frontend on port `3000`.
 
 ### 3. Access the Running Application
 | Service | URL |
@@ -186,44 +159,42 @@ On startup, the backend container automatically:
 
 ### Useful Docker Commands
 ```bash
-# View container health status
-docker compose ps
-
-# Follow structured JSON backend logs
-docker compose logs -f backend
-
-# Restart containers while preserving PostgreSQL volume & all user data
-docker compose restart
-
-# Stop containers (preserves lastcall_pgdata volume)
-docker compose down
+docker compose ps                  # Check container health
+docker compose logs -f backend     # Follow structured JSON backend logs
+docker compose restart             # Restart containers (preserves lastcall_pgdata volume)
+docker compose down                # Stop & remove containers (preserves lastcall_pgdata volume)
 ```
+*(Avoid `docker compose down -v` unless you intentionally want to destroy the persistent PostgreSQL volume.)*
 
 ---
 
 ## Local Development (Without Docker)
 
 ### Prerequisites
-- Node.js `>= 22` (tested on Node `24.18+`), npm `>= 10`
-- PostgreSQL `17` (or use the bundled `npm run db:local` script in `back/`)
+- Node.js `24.x` (matching the Docker runtime images), npm `11.x`
 
 ```bash
-# 1. Install dependencies
-cd back && npm install
-cd ../front && npm install
-
-# 2. Copy environment file at repository root
+# 1. Configure single root .env and generate a unique JWT_SECRET
 cp .env.example .env
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+# Paste the generated hex value into JWT_SECRET in .env
 
-# 3. (Optional) Start embedded PostgreSQL 17 if no local Postgres is running
-cd back && npm run db:local
+# 2. Clean reproducible dependency install
+cd back && npm ci
+cd ../front && npm ci
 
-# 4. Generate Prisma client and apply migrations
+# 3. Start persistent local PostgreSQL 17 cluster (reads root .env automatically)
+cd ../back && npm run db:local
+# Useful controls in another terminal:
+#   node scripts/local-pg.mjs status
+#   node scripts/local-pg.mjs stop
+
+# 4. Generate Prisma client and apply migrations (reads root .env automatically)
 cd back
 npm run prisma:generate
 npm run prisma:migrate:deploy
 
-# 5. Start NestJS backend (port 3001 — automatically bootstraps initial partners via SQL)
+# 5. Start NestJS backend (port 3001)
 npm run start:dev
 
 # 6. In a new terminal, start Next.js frontend (port 3000)
@@ -232,25 +203,40 @@ cd front && npm run dev
 
 ---
 
+## Database Migrations & Backup Precautions
+
+Always take a verified PostgreSQL backup before applying migrations to any non-ephemeral database:
+```bash
+docker compose exec -T postgres pg_dump -U lastcall -Fc lastcall_db > lastcall_backup_$(date +%Y%m%d_%H%M%S).dump
+```
+
+### Applied Forward-Only Migrations
+1. `20261219205023_init` — Initial `User`, `Business`, `Offer`, `Reservation` schema.
+2. `20261220090000_turkey_try_kurus` — Localized pricing from `millimes` (`1/1000`) to Turkish `kuruş` (`1/100`) and removed legacy `@demo.lastcall.tn` seed rows. **Historical note:** this already-applied migration is kept untouched; because `Business`/`Offer`/`Reservation` use `ON DELETE CASCADE`, upgrading from a legacy Tunisia database removed demo reservations tied specifically to the 4 legacy `.tn` seed partners while preserving all user-created accounts and non-demo records.
+3. `20261220120000_hardening_lifecycle_snapshots_constraints` — Non-destructive forward-only migration adding `ReservationStatus.EXPIRED`, `Reservation.expiredAt`, `Offer.discountBasisPoints` (+ index), `Reservation.originalUnitPriceKurus` / `discountedUnitPriceKurus` (backfilled from `totalPriceKurus / quantity` and linked offer original price when pre-snapshot rows exist), and PostgreSQL `CHECK` integrity constraints.
+
+---
+
 ## Environment Variables Reference
 
-| Variable | Description | Example / Default |
-|----------|-------------|-------------------|
-| `POSTGRES_USER` | PostgreSQL username | `lastcall` |
-| `POSTGRES_PASSWORD` | PostgreSQL password (stored only in `.env`) | `change_this_local_db_password` |
-| `POSTGRES_DB` | PostgreSQL database name | `lastcall_db` |
-| `POSTGRES_PORT` | Host port mapped to PostgreSQL | `5432` |
-| `DATABASE_URL` | PostgreSQL connection string for local Prisma/NestJS | `postgresql://lastcall:...@localhost:5432/lastcall_db?schema=public` |
-| `PORT` / `BACKEND_PORT` | NestJS API listen port | `3001` |
-| `JWT_SECRET` | Secret signing key for JWT auth cookies (`>= 32` chars) | *(set in `.env`)* |
-| `JWT_EXPIRES_IN` | Session JWT lifetime | `7d` |
-| `COOKIE_SECURE` | Set `true` behind HTTPS/TLS; `false` on local HTTP | `false` |
-| `FRONTEND_URL` | Allowed CORS origin(s) for browser credentials | `http://localhost:3000` |
-| `LOG_FORMAT` | `json` (structured stdout) or `pretty` | `json` |
-| `DB_BOOTSTRAP_PARTNERS` | Auto-insert initial partner businesses & offers via SQL after DB init | `true` |
-| `FRONTEND_PORT` | Host port mapped to Next.js frontend | `3000` |
-| `NEXT_PUBLIC_API_URL` | Browser-accessible API URL | `http://localhost:3001` |
-| `INTERNAL_API_URL` | Container-to-container API URL for SSR | `http://backend:3001` (Docker) / `http://localhost:3001` (local) |
+| Variable | Required | Description | Example / Default |
+|----------|----------|-------------|-------------------|
+| `POSTGRES_USER` | **Yes** | PostgreSQL username | `lastcall` |
+| `POSTGRES_PASSWORD` | **Yes** | PostgreSQL password (single source of truth in `.env`) | `lastcall_local_dev_pw` |
+| `POSTGRES_DB` | **Yes** | PostgreSQL database name | `lastcall_db` |
+| `POSTGRES_PORT` | No | PostgreSQL port | `5432` |
+| `DATABASE_URL` | No | Optional explicit local URL (must match `POSTGRES_*` when set; auto-built & URL-encoded if omitted) | `postgresql://lastcall:...@127.0.0.1:5432/lastcall_db?schema=public` |
+| `JWT_SECRET` | **Yes** | Random signing key (`>= 32` chars, placeholders rejected at startup) | *(generate with `crypto.randomBytes(32).toString('hex')`)* |
+| `JWT_EXPIRES_IN` | No | Synchronized JWT & HttpOnly cookie lifetime (`s`, `m`, `h`, `d`) | `7d` |
+| `COOKIE_SECURE` | No | `true` required for HTTPS production origins; `false` allowed on local HTTP | `false` |
+| `TRUST_PROXY` | No | Express proxy trust (`false` by default to prevent `X-Forwarded-For` spoofing; set `1` or `loopback` behind a trusted proxy) | `false` |
+| `FRONTEND_URL` | No | Comma-separated allowed CORS origins (wildcard `*` rejected) | `http://localhost:3000` |
+| `LOG_FORMAT` | No | `json` (structured stdout) or `pretty` | `json` |
+| `DB_BOOTSTRAP_PARTNERS` | No | Explicitly opt-in (`true`) to seed Turkish demo partners from `back/prisma/initial-partners.json` | `false` (default when omitted); `true` in `.env.example` |
+| `PORT` / `BACKEND_PORT` | No | NestJS API listen / host port | `3001` |
+| `FRONTEND_PORT` | No | Next.js host port | `3000` |
+| `NEXT_PUBLIC_API_URL` | No | Browser-accessible API URL | `http://localhost:3001` |
+| `INTERNAL_API_URL` | No | Server-side API URL (`http://backend:3001` inside Docker) | `http://localhost:3001` |
 
 ---
 
@@ -261,23 +247,25 @@ Interactive OpenAPI documentation is served at **http://localhost:3001/api/docs*
 | Method | Endpoint | Role / Access | Description |
 |--------|----------|---------------|-------------|
 | `GET` | `/health` | Public | API & PostgreSQL connectivity health check |
-| `POST` | `/api/v1/auth/register` | Public | Register `CUSTOMER` or `PARTNER` (+ business profile); rejects `ADMIN` |
-| `POST` | `/api/v1/auth/login` | Public | Authenticate credentials & issue HttpOnly `lastcall_token` cookie |
+| `POST` | `/api/v1/auth/register` | Public (rate-limited) | Register `CUSTOMER` or `PARTNER` (+ business profile); rejects `ADMIN` |
+| `POST` | `/api/v1/auth/login` | Public (rate-limited) | Authenticate credentials & issue HttpOnly `lastcall_token` cookie |
 | `POST` | `/api/v1/auth/logout` | Public | Clear authentication cookie |
 | `GET` | `/api/v1/auth/me` | Authenticated | Return current user & associated business profile |
 | `GET` | `/api/v1/businesses/cities` | Public | List cities with registered partner businesses |
-| `GET` | `/api/v1/businesses/me` | `PARTNER` | Business profile, overview KPIs & recent reservations |
-| `PATCH` | `/api/v1/businesses/me` | `PARTNER` | Update partner business profile |
+| `GET` | `/api/v1/businesses/me` | `PARTNER` | Business profile, DB-aggregated KPIs & latest 6 reservations (codes masked until collected) |
+| `PATCH` | `/api/v1/businesses/me` | `PARTNER` | Update partner business profile (supports `imageUrl: null` removal) |
 | `GET` | `/api/v1/offers` | Public | Paginated discovery (`search`, `category`, `city`, `maxPriceKurus`, `availableOnly`, `sortBy`) |
-| `GET` | `/api/v1/offers/partner/me` | `PARTNER` | List all offers owned by the partner's business |
-| `GET` | `/api/v1/offers/:id` | Public | Offer details (drafts restricted to owning partner) |
+| `GET` | `/api/v1/offers/stats` | Public | DB-aggregated active offers, distinct partner businesses, cities & average discount |
+| `GET` | `/api/v1/offers/partner/me` | `PARTNER` | Paginated list of all offers owned by the partner's business |
+| `GET` | `/api/v1/offers/:id` | Public / Owner | Offer details (`DRAFT`, `PAUSED`, `ARCHIVED` return `404` to non-owners) |
 | `POST` | `/api/v1/offers` | `PARTNER` | Create a new surplus offer (`ACTIVE` or `DRAFT`) |
-| `PATCH` | `/api/v1/offers/:id` | `PARTNER` | Edit owned offer with price, pickup window & reserved-stock checks |
+| `PATCH` | `/api/v1/offers/:id` | `PARTNER` | Row-locked edit with price, pickup window, stock & explicit `imageUrl: null` removal |
 | `PATCH` | `/api/v1/offers/:id/status` | `PARTNER` | Publish, pause, archive, or revert owned offer to draft |
-| `POST` | `/api/v1/reservations` | `CUSTOMER` | Atomically decrement stock & generate unique `LC-XXXXXX` pickup code |
-| `GET` | `/api/v1/reservations/my` | `CUSTOMER` | Retrieve customer's active & historical reservations |
-| `GET` | `/api/v1/reservations/partner` | `PARTNER` | Retrieve & search reservations for partner's business |
-| `PATCH` | `/api/v1/reservations/:id/status` | Owner | Customer sets `CANCELLED` (restores stock) or Partner sets `PICKED_UP` |
+| `POST` | `/api/v1/reservations` | `CUSTOMER` | Row-locked atomic stock decrement, unit price snapshot & `LC-XXXXXX` pickup code |
+| `POST` | `/api/v1/reservations/verify-pickup` | `PARTNER` (rate-limited) | Verify customer `LC-XXXXXX` code and atomically transition `RESERVED -> PICKED_UP` |
+| `GET` | `/api/v1/reservations/my` | `CUSTOMER` | Paginated reservations (`scope`, `status`, `page`, `limit`) + snapshot savings summary |
+| `GET` | `/api/v1/reservations/partner` | `PARTNER` | Paginated business reservations (`status`, `search`, `page`, `limit`; `RESERVED` codes masked) |
+| `PATCH` | `/api/v1/reservations/:id/status` | `CUSTOMER` | Cancel own active reservation before window ends and restore offer stock |
 
 ---
 
@@ -286,15 +274,18 @@ Interactive OpenAPI documentation is served at **http://localhost:3001/api/docs*
 ### Backend (`back/`)
 ```bash
 cd back
+npm ci              # Clean reproducible install
 npm run lint        # Oxlint type-aware static analysis
-npm test            # Vitest unit tests (PasswordService, OffersService, ReservationsService, DatabaseBootstrapService, IsImageSource)
-npm run test:e2e    # Full Supertest + real PostgreSQL 17 integration & 5-way concurrency test suite
+npm test            # Vitest unit tests (security config, password, bootstrap, offers, reservations, image validator)
+npm run test:e2e    # Full Supertest + real PostgreSQL 17 integration, concurrency, pickup & constraint suite
 npm run build       # Production TypeScript / NestJS build
 ```
 
 ### Frontend (`front/`)
 ```bash
 cd front
+npm ci              # Clean reproducible install
 npm run lint        # ESLint 10 + Next.js React 19 rules
+npm test            # Node 24 native unit tests (redirects, filters, image clearing, snapshots, TRY/Istanbul timezone, auth errors)
 npm run build       # Next.js 16 Turbopack + TypeScript production build
 ```

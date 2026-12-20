@@ -8,7 +8,35 @@ import { Button } from "@/components/ui/button";
 import { ErrorSummary, type FormErrorItem } from "@/components/ui/error-summary";
 import { useAuth } from "@/context/auth-context";
 import { ApiError } from "@/lib/api";
+import { sanitizeRedirectPath } from "@/lib/auth-redirect";
 import { UI_COPY } from "@/lib/copy";
+
+const DEMO_PARTNERS = [
+  {
+    name: "Altın Fırın",
+    city: "Istanbul",
+    email: "bakery@demo.lastcall.com.tr",
+    accent: "text-[#F28B62]",
+  },
+  {
+    name: "Karaköy Ev Yemekleri",
+    city: "Istanbul",
+    email: "kitchen@demo.lastcall.com.tr",
+    accent: "text-[#8FBF70]",
+  },
+  {
+    name: "Alsancak Baklava & Tatlı Evi",
+    city: "Izmir",
+    email: "patisserie@demo.lastcall.com.tr",
+    accent: "text-[#F28B62]",
+  },
+  {
+    name: "Anadolu Organik Pazar",
+    city: "Ankara",
+    email: "market@demo.lastcall.com.tr",
+    accent: "text-[#8FBF70]",
+  },
+] as const;
 
 function LoginFormContent() {
   const router = useRouter();
@@ -51,11 +79,9 @@ function LoginFormContent() {
     setSubmitting(true);
     try {
       const signedIn = await login(email.trim(), password);
-      if (nextPath && nextPath.startsWith("/")) {
-        router.push(nextPath);
-      } else {
-        router.push(signedIn.role === "PARTNER" ? "/partner" : "/dashboard");
-      }
+      const defaultTarget = signedIn.role === "PARTNER" ? "/partner" : "/dashboard";
+      const safeTarget = sanitizeRedirectPath(nextPath, defaultTarget);
+      router.push(safeTarget);
       router.refresh();
     } catch (err) {
       const message =
@@ -87,28 +113,27 @@ function LoginFormContent() {
 
           <div className="mt-8 rounded-2xl bg-white/10 p-4 space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#8FBF70]">
-              Initial Partner Accounts
+              Demo Partner Kitchens (Turkey)
             </p>
             <p className="text-xs text-[#E7F2DF]/85">
-              Sign in to a bootstrapped partner kitchen or register your own customer / partner account:
+              Quick-fill any seeded Turkish partner account (when demo seeding is enabled) or
+              register your own customer / partner account:
             </p>
             <div className="grid grid-cols-1 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo("bakery@demo.lastcall.com.tr")}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
-              >
-                <Store className="h-4 w-4 shrink-0 text-[#F28B62]" aria-hidden="true" />
-                <span>Partner: Altın Fırın (bakery@demo.lastcall.com.tr)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo("kitchen@demo.lastcall.com.tr")}
-                className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2.5 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer"
-              >
-                <Store className="h-4 w-4 shrink-0 text-[#8FBF70]" aria-hidden="true" />
-                <span>Partner: Karaköy Ev Yemekleri (kitchen@demo.lastcall.com.tr)</span>
-              </button>
+              {DEMO_PARTNERS.map((partner) => (
+                <button
+                  key={partner.email}
+                  type="button"
+                  onClick={() => fillDemo(partner.email)}
+                  className="flex items-center gap-2 rounded-xl bg-white/15 px-3 py-2 text-left text-xs font-semibold text-white hover:bg-white/25 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8FBF70]"
+                >
+                  <Store className={`h-4 w-4 shrink-0 ${partner.accent}`} aria-hidden="true" />
+                  <span className="min-w-0 truncate">
+                    {partner.name} ({partner.city}) —{" "}
+                    <span className="font-normal text-[#E7F2DF]/85">{partner.email}</span>
+                  </span>
+                </button>
+              ))}
               <Link
                 href="/register"
                 className="mt-1 inline-flex items-center justify-between rounded-xl border border-[#8FBF70]/50 bg-[#8FBF70]/15 px-3 py-2 text-xs font-semibold text-[#E7F2DF] hover:bg-[#8FBF70]/25 transition-colors"

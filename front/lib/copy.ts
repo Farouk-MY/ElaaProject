@@ -50,9 +50,10 @@ export const UI_COPY = {
     RESERVED: "Ready for Pickup",
     PICKED_UP: "Collected",
     CANCELLED: "Cancelled",
+    EXPIRED: "Expired",
   } satisfies Record<ReservationStatus, string>,
   home: {
-    badge: "Istanbul • Izmir • Local Food Rescue",
+    badge: "Istanbul • Izmir • Ankara • Local Food Rescue",
     heroTitle: "Fresh local surplus, rescued before closing time.",
     heroSubtitle:
       "Reserve unsold artisan bread, prepared meals, pastries, and market baskets from neighborhood food spots at 40–60% off—then pay directly at pickup in Turkish Lira.",

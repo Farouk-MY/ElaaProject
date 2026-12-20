@@ -1,4 +1,4 @@
-# Stage 1: Install dependencies
+# Stage 1: Install dependencies cleanly from lockfile
 FROM node:24-bookworm-slim AS deps
 WORKDIR /app
 
@@ -18,14 +18,15 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-c
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY prisma ./prisma
+COPY scripts/load-root-env.mjs scripts/prisma-env.mjs ./scripts/
 COPY src ./src
 
-RUN npx prisma generate
+RUN node scripts/prisma-env.mjs generate
 RUN npm run build
 RUN npm prune --omit=dev
-RUN npx prisma generate
+RUN node scripts/prisma-env.mjs generate
 
-# Stage 3: Production runtime
+# Stage 3: Minimal non-root production runtime
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app
 
@@ -39,6 +40,7 @@ COPY --from=builder --chown=node:node /app/package.json ./package.json
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/prisma ./prisma
+COPY --from=builder --chown=node:node /app/scripts ./scripts
 COPY --chown=node:node docker-entrypoint.sh ./docker-entrypoint.sh
 
 RUN sed -i 's/\r$//' ./docker-entrypoint.sh && chmod +x ./docker-entrypoint.sh

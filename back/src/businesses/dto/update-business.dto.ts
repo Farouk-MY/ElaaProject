@@ -7,7 +7,7 @@ const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class UpdateBusinessDto {
-  @ApiPropertyOptional({ example: 'Maison Dorée Artisan Bakery' })
+  @ApiPropertyOptional({ example: 'Moda Taş Fırın' })
   @Transform(trimString)
   @ValidateIf((_, value) => value !== undefined)
   @IsString()

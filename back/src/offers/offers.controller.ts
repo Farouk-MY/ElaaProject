@@ -33,7 +33,17 @@ export class OffersController {
     return this.offersService.listPublicOffers(query);
   }
 
-  // Static partner path MUST be registered before `:id` on Express adapter
+  // Static paths MUST be registered before `:id` on Express adapter
+  @Public()
+  @Get('stats')
+  @ApiOkResponse({
+    description:
+      'Accurate database-aggregated marketplace statistics (active offers, partner businesses, average discount)',
+  })
+  getStats() {
+    return this.offersService.getMarketplaceStats();
+  }
+
   @Get('partner/me')
   @Roles(Role.PARTNER)
   @ApiCookieAuth(AUTH_COOKIE_NAME)

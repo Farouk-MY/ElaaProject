@@ -11,36 +11,39 @@ import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { OfferImage } from "@/components/ui/offer-image";
 import { ApiError, offersApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
-import { notifyMarketplaceChanged } from "@/lib/live-sync";
 import {
+  BUSINESS_TIMEZONE_LABEL,
   calculateDiscountPercent,
   formatTry,
+  istanbulLocalInputToIso,
   kurusToTryInput,
-  tryInputToKurus,
   toDatetimeLocalValue,
+  tryInputToKurus,
 } from "@/lib/format";
+import { notifyMarketplaceChanged } from "@/lib/live-sync";
+import { resolveOfferImagePayload, validateImageSourceInput } from "@/lib/offer-payload";
 import type { OfferCategory, OfferItem } from "@/lib/types";
 
 const CURATED_PRESETS: Array<{ label: string; category: OfferCategory; url: string }> = [
   {
-    label: "Croissants",
-    category: "BAKERY",
-    url: "https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=1200&q=80",
-  },
-  {
-    label: "Sourdough",
+    label: "Simit & Bakery",
     category: "BAKERY",
     url: "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?auto=format&fit=crop&w=1200&q=80",
   },
   {
-    label: "Med Bowl",
+    label: "Warm Loaves",
+    category: "BAKERY",
+    url: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=1200&q=80",
+  },
+  {
+    label: "Turkish Dinner",
     category: "MEALS",
     url: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=1200&q=80",
   },
   {
-    label: "Pastries",
+    label: "Baklava & Sweets",
     category: "PASTRIES",
-    url: "https://images.unsplash.com/photo-1563729784474-d77dbb933a9e?auto=format&fit=crop&w=1200&q=80",
+    url: "https://images.unsplash.com/photo-1519869325930-281384150729?auto=format&fit=crop&w=1200&q=80",
   },
   {
     label: "Produce Crate",
@@ -62,6 +65,7 @@ export function OfferForm({
   const [description, setDescription] = useState(initialOffer?.description ?? "");
   const [category, setCategory] = useState<OfferCategory>(initialOffer?.category ?? "BAKERY");
   const [imageUrl, setImageUrl] = useState(initialOffer?.imageUrl ?? "");
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [originalPriceTry, setOriginalPriceTry] = useState(
     initialOffer ? kurusToTryInput(initialOffer.originalPriceKurus) : "450.00",
   );
@@ -83,7 +87,7 @@ export function OfferForm({
   const [submitting, setSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Set default pickup window asynchronously on client mount so static prerender stays deterministic under Next.js 16 cacheComponents
+  // Set default pickup window in Istanbul business time on client mount
   useEffect(() => {
     if (mode !== "create") return;
     const timer = window.setTimeout(() => {
@@ -139,31 +143,35 @@ export function OfferForm({
       );
     }
 
-    const startDate = new Date(pickupStart);
-    const endDate = new Date(pickupEnd);
-    if (!pickupStart || Number.isNaN(startDate.getTime())) {
+    const startIso = istanbulLocalInputToIso(pickupStart);
+    const endIso = istanbulLocalInputToIso(pickupEnd);
+    const startDate = startIso ? new Date(startIso) : null;
+    const endDate = endIso ? new Date(endIso) : null;
+
+    if (!startDate) {
       addErr("offer-pickup-start", "Select a valid pickup start date and time.");
     }
-    if (!pickupEnd || Number.isNaN(endDate.getTime())) {
+    if (!endDate) {
       addErr("offer-pickup-end", "Select a valid pickup end date and time.");
-    } else if (!Number.isNaN(startDate.getTime()) && startDate >= endDate) {
+    } else if (startDate && startDate >= endDate) {
       addErr("offer-pickup-end", "Pickup end time must be after pickup start time.");
     } else if (targetStatus === "ACTIVE" && endDate <= new Date()) {
       addErr("offer-pickup-end", "Pickup end time must be in the future.");
     }
 
-    if (
-      imageUrl.trim() &&
-      !/^https?:\/\/.+/i.test(imageUrl.trim()) &&
-      !imageUrl.trim().startsWith("data:image/")
-    ) {
-      addErr("offer-image-url", "Upload an image file or enter a valid http:// or https:// URL.");
+    if (imageUploadError) {
+      addErr("offer-image-url", imageUploadError);
+    } else {
+      const imageValidationErr = validateImageSourceInput(imageUrl);
+      if (imageValidationErr) {
+        addErr("offer-image-url", imageValidationErr);
+      }
     }
 
     setFieldErrors(nextFieldErrors);
     setErrors(nextSummary);
 
-    if (nextSummary.length > 0) {
+    if (nextSummary.length > 0 || !startIso || !endIso) {
       return;
     }
 
@@ -171,21 +179,21 @@ export function OfferForm({
     setSuccessMessage(null);
 
     try {
-      const payload = {
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        imageUrl: imageUrl.trim() || undefined,
-        originalPriceKurus: originalKurus,
-        discountedPriceKurus: discountedKurus,
-        totalQuantity: parsedQty,
-        pickupStartAt: startDate.toISOString(),
-        pickupEndAt: endDate.toISOString(),
-        status: targetStatus,
-      };
+      const resolvedImage = resolveOfferImagePayload(mode, imageUrl);
 
       if (mode === "create") {
-        await offersApi.create(payload);
+        await offersApi.create({
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          imageUrl: typeof resolvedImage === "string" ? resolvedImage : undefined,
+          originalPriceKurus: originalKurus,
+          discountedPriceKurus: discountedKurus,
+          totalQuantity: parsedQty,
+          pickupStartAt: startIso,
+          pickupEndAt: endIso,
+          status: targetStatus,
+        });
         notifyMarketplaceChanged();
         setTitle("");
         setDescription("");
@@ -200,7 +208,18 @@ export function OfferForm({
         router.push(targetStatus === "ACTIVE" ? "/partner?notice=published" : "/partner?notice=draft");
         router.refresh();
       } else if (initialOffer) {
-        await offersApi.update(initialOffer.id, payload);
+        await offersApi.update(initialOffer.id, {
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          imageUrl: resolvedImage,
+          originalPriceKurus: originalKurus,
+          discountedPriceKurus: discountedKurus,
+          totalQuantity: parsedQty,
+          pickupStartAt: startIso,
+          pickupEndAt: endIso,
+          status: targetStatus,
+        });
         notifyMarketplaceChanged();
         setSuccessMessage("Offer updated successfully.");
         router.push("/partner?notice=updated");
@@ -237,7 +256,8 @@ export function OfferForm({
             {mode === "create" ? "Create a surplus food offer" : "Edit surplus offer"}
           </h1>
           <p className="mt-1 text-sm text-[#4E5C53]">
-            Enter prices in Turkish Lira (₺ TRY). Amounts are stored precisely in kuruş.
+            Enter prices in Turkish Lira (₺ TRY) and pickup times in {BUSINESS_TIMEZONE_LABEL}.
+            Amounts are stored precisely in kuruş.
           </p>
         </div>
       </div>
@@ -424,14 +444,14 @@ export function OfferForm({
             </div>
           </div>
 
-          {/* Pickup window */}
+          {/* Pickup window (Explicit Europe/Istanbul UTC+3) */}
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label
                 htmlFor="offer-pickup-start"
                 className="block text-sm font-semibold text-[#202923]"
               >
-                Pickup starts <span className="text-[#B91C1C]">*</span>
+                Pickup starts ({BUSINESS_TIMEZONE_LABEL}) <span className="text-[#B91C1C]">*</span>
               </label>
               <input
                 id="offer-pickup-start"
@@ -457,7 +477,7 @@ export function OfferForm({
                 htmlFor="offer-pickup-end"
                 className="block text-sm font-semibold text-[#202923]"
               >
-                Pickup ends <span className="text-[#B91C1C]">*</span>
+                Pickup ends ({BUSINESS_TIMEZONE_LABEL}) <span className="text-[#B91C1C]">*</span>
               </label>
               <input
                 id="offer-pickup-end"
@@ -486,9 +506,15 @@ export function OfferForm({
               label="Food photo"
               value={imageUrl}
               onChange={setImageUrl}
+              onUploadErrorChange={setImageUploadError}
               error={fieldErrors["offer-image-url"]}
               errorId="offer-image-url-error"
             />
+            {mode === "edit" && initialOffer?.imageUrl && !imageUrl.trim() ? (
+              <p className="text-xs font-medium text-[#9A3412]">
+                Existing offer photo will be removed when you save.
+              </p>
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4E5C53]">
@@ -499,7 +525,10 @@ export function OfferForm({
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => setImageUrl(preset.url)}
+                  onClick={() => {
+                    setImageUploadError(null);
+                    setImageUrl(preset.url);
+                  }}
                   className="rounded-full border border-[#DCD9CC] bg-[#F8F6EF] px-3 py-1 text-xs font-medium text-[#202923] hover:border-[#173F35] hover:bg-[#E7F2DF] transition-colors cursor-pointer"
                 >
                   {preset.label}
@@ -516,7 +545,7 @@ export function OfferForm({
               disabled={submitting}
               onClick={() => void submitWithStatus("DRAFT")}
             >
-              {mode === "create" ? "Save as Draft" : "Save as Draft"}
+              Save as Draft
             </Button>
             <Button type="submit" variant="primary" disabled={submitting}>
               {submitting
@@ -555,7 +584,8 @@ export function OfferForm({
                 {title.trim() || "Your Surplus Basket Title"}
               </h3>
               <p className="text-xs text-[#4E5C53] line-clamp-2">
-                {description.trim() || "Describe what customers will collect during the pickup window."}
+                {description.trim() ||
+                  "Describe what customers will collect during the pickup window."}
               </p>
               <div className="flex items-end justify-between border-t border-[#EFECE1] pt-3">
                 <div>

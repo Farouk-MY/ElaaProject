@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  AlertTriangle,
   Leaf,
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   ShoppingBag,
   Store,
   User as UserIcon,
@@ -17,7 +19,8 @@ import { useAuth } from "@/context/auth-context";
 import { UI_COPY } from "@/lib/copy";
 
 export function Navbar() {
-  const { user, isLoading, logout } = useAuth();
+  const { user, isLoading, authError, logout, refreshUser } = useAuth();
+  const [retryingAuth, setRetryingAuth] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const [openOnPath, setOpenOnPath] = useState<string | null>(null);
@@ -289,6 +292,32 @@ export function Navbar() {
               </Link>
             </div>
           )}
+        </div>
+      ) : null}
+
+      {authError ? (
+        <div
+          role="status"
+          className="border-t border-[#F59E0B]/40 bg-[#FEF3C7] text-[#78350F]"
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs font-medium sm:px-6 lg:px-8">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {authError}
+            </span>
+            <button
+              type="button"
+              disabled={retryingAuth}
+              onClick={() => {
+                setRetryingAuth(true);
+                void refreshUser().finally(() => setRetryingAuth(false));
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[#78350F]/30 bg-white px-2.5 py-1 text-xs font-semibold text-[#78350F] hover:bg-[#FDE68A]/50 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              {retryingAuth ? "Retrying..." : "Retry"}
+            </button>
+          </div>
         </div>
       ) : null}
     </header>

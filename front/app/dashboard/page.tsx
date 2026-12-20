@@ -4,6 +4,8 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   MapPin,
   PackageCheck,
@@ -26,13 +28,31 @@ import { reservationsApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { formatDateTimeShort, formatPickupWindow, formatTry } from "@/lib/format";
 import { notifyMarketplaceChanged, useMarketplaceSync } from "@/lib/live-sync";
-import type { ReservationItem } from "@/lib/types";
+import type {
+  CustomerReservationsSummary,
+  PaginationMeta,
+  ReservationItem,
+  ReservationStatus,
+} from "@/lib/types";
+
+function statusBadgeTone(status: ReservationStatus) {
+  if (status === "RESERVED") return "fresh" as const;
+  if (status === "PICKED_UP") return "forest" as const;
+  if (status === "EXPIRED") return "amber" as const;
+  return "neutral" as const;
+}
 
 export default function CustomerDashboardPage() {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
 
-  const [reservations, setReservations] = useState<ReservationItem[]>([]);
+  const [activeReservations, setActiveReservations] = useState<ReservationItem[]>([]);
+  const [historyReservations, setHistoryReservations] = useState<ReservationItem[]>([]);
+  const [historyMeta, setHistoryMeta] = useState<PaginationMeta | null>(null);
+  const [summary, setSummary] = useState<CustomerReservationsSummary | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyFilter, setHistoryFilter] = useState<"" | "PICKED_UP" | "CANCELLED" | "EXPIRED">("");
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
@@ -59,16 +79,30 @@ export default function CustomerDashboardPage() {
 
   useEffect(() => {
     if (user?.role !== "CUSTOMER") return;
+    const controller = new AbortController();
     let active = true;
-    reservationsApi
-      .listMine()
-      .then((res) => {
-        if (active) {
-          setReservations(res.items);
-          setError(null);
-        }
+
+    Promise.all([
+      reservationsApi.listMine({ scope: "active", page: 1, limit: 20 }, { signal: controller.signal }),
+      reservationsApi.listMine(
+        {
+          ...(historyFilter ? { status: historyFilter } : { scope: "history" }),
+          page: historyPage,
+          limit: 10,
+        },
+        { signal: controller.signal },
+      ),
+    ])
+      .then(([activeRes, historyRes]) => {
+        if (!active) return;
+        setActiveReservations(activeRes.items);
+        setHistoryReservations(historyRes.items);
+        setHistoryMeta(historyRes.meta);
+        setSummary(activeRes.summary ?? historyRes.summary ?? null);
+        setError(null);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
         if (active) {
           setError(err instanceof Error ? err.message : "Could not load your reservations.");
         }
@@ -76,16 +110,18 @@ export default function CustomerDashboardPage() {
       .finally(() => {
         if (active) setIsLoading(false);
       });
+
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [user, reloadNonce]);
+  }, [user, historyPage, historyFilter, reloadNonce]);
 
   async function handleCancel(reservationId: string) {
     setBusyId(reservationId);
     setFeedback(null);
     try {
-      await reservationsApi.updateStatus(reservationId, "CANCELLED");
+      await reservationsApi.cancel(reservationId);
       setConfirmCancelId(null);
       notifyMarketplaceChanged();
       setFeedback({
@@ -111,18 +147,11 @@ export default function CustomerDashboardPage() {
     );
   }
 
-  const activeReservations = reservations.filter((r) => r.status === "RESERVED");
-  const historyReservations = reservations.filter((r) => r.status !== "RESERVED");
-  const completedReservations = reservations.filter((r) => r.status === "PICKED_UP");
-
-  const totalSavedKurus = reservations
-    .filter((r) => r.status !== "CANCELLED")
-    .reduce(
-      (sum, r) =>
-        sum +
-        Math.max(0, r.offer.originalPriceKurus - r.offer.discountedPriceKurus) * r.quantity,
-      0,
-    );
+  const totalCount = summary?.totalCount ?? activeReservations.length + historyReservations.length;
+  const activeCount = summary?.activeCount ?? activeReservations.length;
+  const completedCount = summary?.completedCount ?? 0;
+  const expiredCount = summary?.expiredCount ?? 0;
+  const totalSavedKurus = summary?.totalSavedKurus ?? 0;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
@@ -167,15 +196,16 @@ export default function CustomerDashboardPage() {
       ) : null}
 
       {/* KPI Cards */}
-      <section aria-label="Customer overview statistics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section
+        aria-label="Customer overview statistics"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <div className="rounded-2xl border border-[#DCD9CC] bg-white p-5">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[#4E5C53]">
             <span>Active Pickups</span>
             <CalendarClock className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
           </div>
-          <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#173F35]">
-            {activeReservations.length}
-          </p>
+          <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#173F35]">{activeCount}</p>
           <p className="mt-1 text-xs text-[#4E5C53]">Ready to collect in store</p>
         </div>
 
@@ -185,20 +215,20 @@ export default function CustomerDashboardPage() {
             <PackageCheck className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
           </div>
           <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#202923]">
-            {completedReservations.length}
+            {completedCount}
           </p>
           <p className="mt-1 text-xs text-[#4E5C53]">Completed food rescues</p>
         </div>
 
         <div className="rounded-2xl border border-[#DCD9CC] bg-white p-5">
           <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-[#4E5C53]">
-            <span>Estimated Savings</span>
+            <span>Locked-In Savings</span>
             <Sparkles className="h-4 w-4 text-[#C84B20]" aria-hidden="true" />
           </div>
           <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#173F35]">
             {formatTry(totalSavedKurus)}
           </p>
-          <p className="mt-1 text-xs text-[#4E5C53]">Saved vs original retail prices</p>
+          <p className="mt-1 text-xs text-[#4E5C53]">From reservation-time price snapshots</p>
         </div>
 
         <div className="rounded-2xl border border-[#DCD9CC] bg-white p-5">
@@ -206,10 +236,10 @@ export default function CustomerDashboardPage() {
             <span>Total Reservations</span>
             <ShoppingBag className="h-4 w-4 text-[#173F35]" aria-hidden="true" />
           </div>
-          <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#202923]">
-            {reservations.length}
+          <p className="mt-3 font-mono-tabular text-3xl font-bold text-[#202923]">{totalCount}</p>
+          <p className="mt-1 text-xs text-[#4E5C53]">
+            {expiredCount > 0 ? `${expiredCount} expired • ` : ""}Across Turkish LastCall partners
           </p>
-          <p className="mt-1 text-xs text-[#4E5C53]">Across local LastCall partners</p>
         </div>
       </section>
 
@@ -221,12 +251,12 @@ export default function CustomerDashboardPage() {
           className="rounded-2xl border border-[#B91C1C]/35 bg-white p-8 text-center space-y-4"
         >
           <p className="font-semibold text-[#991B1B]">{error}</p>
-          <Button variant="secondary" size="sm" onClick={() => void loadReservations()}>
+          <Button variant="secondary" size="sm" onClick={loadReservations}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Retry
           </Button>
         </div>
-      ) : reservations.length === 0 ? (
+      ) : totalCount === 0 ? (
         <EmptyState
           icon={<ShoppingBag className="h-6 w-6" aria-hidden="true" />}
           title="No reservations yet"
@@ -247,7 +277,7 @@ export default function CustomerDashboardPage() {
           <section aria-labelledby="active-reservations-heading" className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 id="active-reservations-heading" className="font-display text-2xl text-[#202923]">
-                Active Reservations ({activeReservations.length})
+                Active Reservations ({activeCount})
               </h2>
             </div>
 
@@ -261,164 +291,221 @@ export default function CustomerDashboardPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {activeReservations.map((res) => {
-                  const windowPassed = new Date(res.offer.pickupEndAt) <= new Date();
-                  return (
-                    <article
-                      key={res.id}
-                      className="overflow-hidden rounded-2xl border border-[#DCD9CC] bg-white shadow-xs"
-                    >
-                      <div className="grid grid-cols-1 md:grid-cols-12">
-                        <div className="md:col-span-3 aspect-[16/10] md:aspect-auto bg-[#EFECE1]">
-                          <OfferImage
-                            src={res.offer.imageUrl}
-                            alt={res.offer.title}
-                            category={res.offer.category}
-                            className="h-full w-full"
-                          />
+                {activeReservations.map((res) => (
+                  <article
+                    key={res.id}
+                    className="overflow-hidden rounded-2xl border border-[#DCD9CC] bg-white shadow-xs"
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-12">
+                      <div className="md:col-span-3 aspect-[16/10] md:aspect-auto bg-[#EFECE1]">
+                        <OfferImage
+                          src={res.offer.imageUrl}
+                          alt={res.offer.title}
+                          category={res.offer.category}
+                          className="h-full w-full"
+                        />
+                      </div>
+
+                      <div className="md:col-span-9 p-5 sm:p-6 flex flex-col justify-between gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge tone="fresh">{UI_COPY.reservationStatus[res.status]}</Badge>
+                              <span className="text-xs font-semibold text-[#4E5C53]">
+                                Qty: {res.quantity} basket{res.quantity > 1 ? "s" : ""}
+                              </span>
+                            </div>
+                            <Link
+                              href={`/offers/${res.offer.id}`}
+                              className="mt-2 block font-display text-xl text-[#202923] hover:text-[#173F35] transition-colors"
+                            >
+                              {res.offer.title}
+                            </Link>
+                            <p className="mt-1 text-sm font-medium text-[#173F35]">
+                              {res.offer.business.name}
+                            </p>
+                          </div>
+
+                          <div className="text-left sm:text-right">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-[#4E5C53]">
+                              Pay at pickup
+                            </p>
+                            <p className="font-mono-tabular text-xl font-bold text-[#173F35]">
+                              {formatTry(res.totalPriceKurus)}
+                            </p>
+                          </div>
                         </div>
 
-                        <div className="md:col-span-9 p-5 sm:p-6 flex flex-col justify-between gap-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Badge tone="fresh">
-                                  {UI_COPY.reservationStatus[res.status]}
-                                </Badge>
-                                <span className="text-xs font-semibold text-[#4E5C53]">
-                                  Qty: {res.quantity} basket{res.quantity > 1 ? "s" : ""}
-                                </span>
-                              </div>
-                              <Link
-                                href={`/offers/${res.offer.id}`}
-                                className="mt-2 block font-display text-xl text-[#202923] hover:text-[#173F35] transition-colors"
+                        <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#F8F6EF] p-3.5 text-xs text-[#4E5C53] sm:grid-cols-2">
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 shrink-0 text-[#173F35]" aria-hidden="true" />
+                            <span>
+                              {formatPickupWindow(res.offer.pickupStartAt, res.offer.pickupEndAt)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <MapPin className="h-4 w-4 shrink-0 text-[#173F35]" aria-hidden="true" />
+                            <span>
+                              {res.offer.business.address}, {res.offer.business.city}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <PickupCodeBadge code={res.pickupCode} />
+
+                          {confirmCancelId === res.id ? (
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-[#991B1B]">
+                                Cancel this order?
+                              </span>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                disabled={busyId === res.id}
+                                onClick={() => void handleCancel(res.id)}
                               >
-                                {res.offer.title}
-                              </Link>
-                              <p className="mt-1 text-sm font-medium text-[#173F35]">
-                                {res.offer.business.name}
-                              </p>
+                                {busyId === res.id ? "Cancelling..." : "Confirm cancel"}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={busyId === res.id}
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                Keep
+                              </Button>
                             </div>
-
-                            <div className="text-left sm:text-right">
-                              <p className="text-xs font-semibold uppercase tracking-wider text-[#4E5C53]">
-                                Pay at pickup
-                              </p>
-                              <p className="font-mono-tabular text-xl font-bold text-[#173F35]">
-                                {formatTry(res.totalPriceKurus)}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#F8F6EF] p-3.5 text-xs text-[#4E5C53] sm:grid-cols-2">
-                            <div className="flex items-center gap-2">
-                              <Clock className="h-4 w-4 shrink-0 text-[#173F35]" aria-hidden="true" />
-                              <span>
-                                {formatPickupWindow(res.offer.pickupStartAt, res.offer.pickupEndAt)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <MapPin className="h-4 w-4 shrink-0 text-[#173F35]" aria-hidden="true" />
-                              <span>
-                                {res.offer.business.address}, {res.offer.business.city}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                            <PickupCodeBadge code={res.pickupCode} />
-
-                            {!windowPassed ? (
-                              confirmCancelId === res.id ? (
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-semibold text-[#991B1B]">
-                                    Cancel this order?
-                                  </span>
-                                  <Button
-                                    variant="danger"
-                                    size="sm"
-                                    disabled={busyId === res.id}
-                                    onClick={() => void handleCancel(res.id)}
-                                  >
-                                    {busyId === res.id ? "Cancelling..." : "Confirm cancel"}
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={busyId === res.id}
-                                    onClick={() => setConfirmCancelId(null)}
-                                  >
-                                    Keep
-                                  </Button>
-                                </div>
-                              ) : (
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  onClick={() => setConfirmCancelId(res.id)}
-                                >
-                                  Cancel reservation
-                                </Button>
-                              )
-                            ) : (
-                              <span className="text-xs text-[#4E5C53]">
-                                Pickup window ended
-                              </span>
-                            )}
-                          </div>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setConfirmCancelId(res.id)}
+                            >
+                              Cancel reservation
+                            </Button>
+                          )}
                         </div>
                       </div>
-                    </article>
-                  );
-                })}
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </section>
 
           {/* RESERVATION HISTORY */}
           <section aria-labelledby="history-heading" className="space-y-4">
-            <h2 id="history-heading" className="font-display text-2xl text-[#202923]">
-              Reservation History ({historyReservations.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="history-heading" className="font-display text-2xl text-[#202923]">
+                Reservation History ({historyMeta?.total ?? historyReservations.length})
+              </h2>
+
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter history">
+                {(["", "PICKED_UP", "CANCELLED", "EXPIRED"] as const).map((st) => (
+                  <button
+                    key={st || "ALL"}
+                    type="button"
+                    aria-pressed={historyFilter === st}
+                    onClick={() => {
+                      setHistoryFilter(st);
+                      setHistoryPage(1);
+                    }}
+                    className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      historyFilter === st
+                        ? "bg-[#173F35] text-white"
+                        : "bg-white border border-[#DCD9CC] text-[#202923] hover:bg-[#EFECE1]"
+                    }`}
+                  >
+                    {st ? UI_COPY.reservationStatus[st] : "All History"}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {historyReservations.length === 0 ? (
               <p className="text-sm text-[#4E5C53]">
-                Completed pickups and cancelled reservations will appear here.
+                Completed pickups, cancelled orders, and expired reservations will appear here.
               </p>
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-[#DCD9CC] bg-white">
-                <div className="divide-y divide-[#EFECE1]">
-                  {historyReservations.map((res) => (
-                    <div
-                      key={res.id}
-                      className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge tone={res.status === "PICKED_UP" ? "forest" : "neutral"}>
-                            {UI_COPY.reservationStatus[res.status]}
-                          </Badge>
-                          <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
-                            {res.pickupCode}
-                          </span>
-                          <span className="text-xs text-[#4E5C53]">
-                            • {formatDateTimeShort(res.createdAt)}
-                          </span>
+              <>
+                <div className="overflow-hidden rounded-2xl border border-[#DCD9CC] bg-white">
+                  <div className="divide-y divide-[#EFECE1]">
+                    {historyReservations.map((res) => (
+                      <div
+                        key={res.id}
+                        className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone={statusBadgeTone(res.status)}>
+                              {UI_COPY.reservationStatus[res.status]}
+                            </Badge>
+                            <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                              {res.pickupCode}
+                            </span>
+                            <span className="text-xs text-[#4E5C53]">
+                              • {formatDateTimeShort(res.createdAt)}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-sm text-[#202923]">{res.offer.title}</p>
+                          <p className="text-xs text-[#4E5C53]">
+                            {res.offer.business.name} ({res.offer.business.city}) • {res.quantity}{" "}
+                            basket{res.quantity > 1 ? "s" : ""}
+                            {res.status === "EXPIRED" && res.expiredAt
+                              ? ` • Expired ${formatDateTimeShort(res.expiredAt)}`
+                              : ""}
+                          </p>
                         </div>
-                        <p className="font-semibold text-sm text-[#202923]">{res.offer.title}</p>
-                        <p className="text-xs text-[#4E5C53]">
-                          {res.offer.business.name} ({res.offer.business.city}) • {res.quantity}{" "}
-                          basket{res.quantity > 1 ? "s" : ""}
-                        </p>
-                      </div>
 
-                      <div className="font-mono-tabular text-base font-bold text-[#173F35]">
-                        {formatTry(res.totalPriceKurus)}
+                        <div className="text-left sm:text-right">
+                          <div className="font-mono-tabular text-base font-bold text-[#173F35]">
+                            {formatTry(res.totalPriceKurus)}
+                          </div>
+                          {res.status === "PICKED_UP" ? (
+                            <p className="text-[11px] text-[#4E5C53]">
+                              Saved{" "}
+                              {formatTry(
+                                Math.max(0, res.originalUnitPriceKurus - res.discountedUnitPriceKurus) *
+                                  res.quantity,
+                              )}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+
+                {historyMeta && historyMeta.totalPages > 1 ? (
+                  <nav
+                    aria-label="Reservation history pagination"
+                    className="flex items-center justify-center gap-3 pt-2"
+                  >
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!historyMeta.hasPrevPage}
+                      onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                      Previous
+                    </Button>
+                    <span className="font-mono-tabular text-xs font-semibold text-[#4E5C53]">
+                      Page {historyMeta.page} of {historyMeta.totalPages}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={!historyMeta.hasNextPage}
+                      onClick={() => setHistoryPage((p) => p + 1)}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </nav>
+                ) : null}
+              </>
             )}
           </section>
         </div>

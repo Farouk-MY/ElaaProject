@@ -32,6 +32,7 @@ enum ReservationStatus {
   RESERVED
   PICKED_UP
   CANCELLED
+  EXPIRED
 }
 
 model User {
@@ -67,42 +68,47 @@ model Business {
 }
 
 model Offer {
-  id                      String        @id @default(uuid())
-  businessId              String
-  business                Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  title                   String
-  description             String
-  category                OfferCategory
-  imageUrl                String?
+  id                   String        @id @default(uuid())
+  businessId           String
+  business             Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  title                String
+  description          String
+  category             OfferCategory
+  imageUrl             String?
   originalPriceKurus   Int
   discountedPriceKurus Int
-  totalQuantity           Int
-  availableQuantity       Int
-  pickupStartAt           DateTime
-  pickupEndAt             DateTime
-  status                  OfferStatus   @default(ACTIVE)
-  createdAt               DateTime      @default(now())
-  updatedAt               DateTime      @updatedAt
-  reservations            Reservation[]
+  discountBasisPoints  Int           @default(5000)
+  totalQuantity        Int
+  availableQuantity    Int
+  pickupStartAt        DateTime
+  pickupEndAt          DateTime
+  status               OfferStatus   @default(ACTIVE)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  reservations         Reservation[]
 
   @@index([status, category, pickupEndAt])
+  @@index([status, discountBasisPoints(sort: Desc)])
   @@index([businessId, status])
 }
 
 model Reservation {
-  id                 String            @id @default(uuid())
-  customerId         String
-  customer           User              @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  offerId            String
-  offer              Offer             @relation(fields: [offerId], references: [id], onDelete: Cascade)
-  quantity           Int
-  totalPriceKurus Int
-  pickupCode         String            @unique
-  status             ReservationStatus @default(RESERVED)
-  pickedUpAt         DateTime?
-  cancelledAt        DateTime?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  id                       String            @id @default(uuid())
+  customerId               String
+  customer                 User              @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  offerId                  String
+  offer                    Offer             @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  quantity                 Int
+  originalUnitPriceKurus   Int
+  discountedUnitPriceKurus Int
+  totalPriceKurus          Int
+  pickupCode               String            @unique
+  status                   ReservationStatus @default(RESERVED)
+  pickedUpAt               DateTime?
+  cancelledAt              DateTime?
+  expiredAt                DateTime?
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
 
   @@index([customerId, status, createdAt])
   @@index([offerId, status])

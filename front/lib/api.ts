@@ -1,13 +1,16 @@
 import type {
   AuthUser,
+  MarketplaceStatsResponse,
   OfferCategory,
   OfferItem,
   OfferStatus,
   PaginatedOffersResponse,
+  PaginatedReservationsResponse,
   PartnerDashboardResponse,
   ReservationItem,
   ReservationStatus,
   UserRole,
+  VerifiedPickupReservation,
 } from "./types";
 
 export class ApiError extends Error {
@@ -98,7 +101,8 @@ export interface RegisterPayload {
 }
 
 export const authApi = {
-  me: () => apiRequest<{ user: AuthUser }>("/api/v1/auth/me"),
+  me: (options?: { signal?: AbortSignal }) =>
+    apiRequest<{ user: AuthUser }>("/api/v1/auth/me", { signal: options?.signal }),
   login: (email: string, password: string) =>
     apiRequest<{ user: AuthUser }>("/api/v1/auth/login", {
       method: "POST",
@@ -126,8 +130,10 @@ export interface UpdateBusinessPayload {
 }
 
 export const businessesApi = {
-  listCities: () => apiRequest<{ cities: string[] }>("/api/v1/businesses/cities"),
-  getMyDashboard: () => apiRequest<PartnerDashboardResponse>("/api/v1/businesses/me"),
+  listCities: (options?: { signal?: AbortSignal }) =>
+    apiRequest<{ cities: string[] }>("/api/v1/businesses/cities", { signal: options?.signal }),
+  getMyDashboard: (options?: { signal?: AbortSignal }) =>
+    apiRequest<PartnerDashboardResponse>("/api/v1/businesses/me", { signal: options?.signal }),
   updateMyBusiness: (payload: UpdateBusinessPayload) =>
     apiRequest<{ business: PartnerDashboardResponse["business"] }>("/api/v1/businesses/me", {
       method: "PATCH",
@@ -147,7 +153,7 @@ export interface OffersFilterParams {
   limit?: number;
 }
 
-export interface SaveOfferPayload {
+export interface CreateOfferPayload {
   title: string;
   description: string;
   category: OfferCategory;
@@ -160,8 +166,23 @@ export interface SaveOfferPayload {
   status?: "ACTIVE" | "DRAFT";
 }
 
+export interface UpdateOfferPayload {
+  title?: string;
+  description?: string;
+  category?: OfferCategory;
+  imageUrl?: string | null;
+  originalPriceKurus?: number;
+  discountedPriceKurus?: number;
+  totalQuantity?: number;
+  pickupStartAt?: string;
+  pickupEndAt?: string;
+  status?: OfferStatus;
+}
+
 export const offersApi = {
-  listPublic: (params: OffersFilterParams = {}) => {
+  getStats: (options?: { signal?: AbortSignal }) =>
+    apiRequest<MarketplaceStatsResponse>("/api/v1/offers/stats", { signal: options?.signal }),
+  listPublic: (params: OffersFilterParams = {}, options?: { signal?: AbortSignal }) => {
     const sp = new URLSearchParams();
     if (params.search) sp.set("search", params.search);
     if (params.category) sp.set("category", params.category);
@@ -172,21 +193,30 @@ export const offersApi = {
     if (params.page) sp.set("page", String(params.page));
     if (params.limit) sp.set("limit", String(params.limit));
     const qs = sp.toString();
-    return apiRequest<PaginatedOffersResponse>(`/api/v1/offers${qs ? `?${qs}` : ""}`);
+    return apiRequest<PaginatedOffersResponse>(`/api/v1/offers${qs ? `?${qs}` : ""}`, {
+      signal: options?.signal,
+    });
   },
-  listPartnerMine: (status?: OfferStatus | "") => {
+  listPartnerMine: (
+    params: { status?: OfferStatus | ""; page?: number; limit?: number } = {},
+    options?: { signal?: AbortSignal },
+  ) => {
     const sp = new URLSearchParams();
-    if (status) sp.set("status", status);
-    sp.set("limit", "50");
-    return apiRequest<PaginatedOffersResponse>(`/api/v1/offers/partner/me?${sp.toString()}`);
+    if (params.status) sp.set("status", params.status);
+    sp.set("page", String(params.page ?? 1));
+    sp.set("limit", String(params.limit ?? 50));
+    return apiRequest<PaginatedOffersResponse>(`/api/v1/offers/partner/me?${sp.toString()}`, {
+      signal: options?.signal,
+    });
   },
-  getById: (id: string) => apiRequest<{ offer: OfferItem }>(`/api/v1/offers/${id}`),
-  create: (payload: SaveOfferPayload) =>
+  getById: (id: string, options?: { signal?: AbortSignal }) =>
+    apiRequest<{ offer: OfferItem }>(`/api/v1/offers/${id}`, { signal: options?.signal }),
+  create: (payload: CreateOfferPayload) =>
     apiRequest<{ offer: OfferItem }>("/api/v1/offers", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  update: (id: string, payload: Partial<SaveOfferPayload> & { status?: OfferStatus }) =>
+  update: (id: string, payload: UpdateOfferPayload) =>
     apiRequest<{ offer: OfferItem }>(`/api/v1/offers/${id}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
@@ -199,28 +229,52 @@ export const offersApi = {
 };
 
 // --- Reservations API ---
+export interface ReservationsQueryParams {
+  status?: ReservationStatus | "";
+  scope?: "active" | "history";
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
 export const reservationsApi = {
   create: (offerId: string, quantity: number) =>
     apiRequest<{ reservation: ReservationItem }>("/api/v1/reservations", {
       method: "POST",
       body: JSON.stringify({ offerId, quantity }),
     }),
-  listMine: (status?: ReservationStatus | "") => {
-    const qs = status ? `?status=${status}` : "";
-    return apiRequest<{ items: ReservationItem[] }>(`/api/v1/reservations/my${qs}`);
+  listMine: (params: ReservationsQueryParams = {}, options?: { signal?: AbortSignal }) => {
+    const sp = new URLSearchParams();
+    if (params.status) sp.set("status", params.status);
+    if (params.scope) sp.set("scope", params.scope);
+    if (params.page) sp.set("page", String(params.page));
+    if (params.limit) sp.set("limit", String(params.limit));
+    const qs = sp.toString();
+    return apiRequest<PaginatedReservationsResponse>(
+      `/api/v1/reservations/my${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal },
+    );
   },
-  listPartner: (params: { status?: ReservationStatus | ""; search?: string } = {}) => {
+  listPartner: (params: ReservationsQueryParams = {}, options?: { signal?: AbortSignal }) => {
     const sp = new URLSearchParams();
     if (params.status) sp.set("status", params.status);
     if (params.search) sp.set("search", params.search);
+    if (params.page) sp.set("page", String(params.page));
+    if (params.limit) sp.set("limit", String(params.limit));
     const qs = sp.toString();
-    return apiRequest<{ items: ReservationItem[] }>(
+    return apiRequest<PaginatedReservationsResponse>(
       `/api/v1/reservations/partner${qs ? `?${qs}` : ""}`,
+      { signal: options?.signal },
     );
   },
-  updateStatus: (id: string, status: "CANCELLED" | "PICKED_UP") =>
+  cancel: (id: string) =>
     apiRequest<{ reservation: ReservationItem }>(`/api/v1/reservations/${id}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status: "CANCELLED" }),
+    }),
+  verifyPickup: (pickupCode: string) =>
+    apiRequest<{ reservation: VerifiedPickupReservation }>("/api/v1/reservations/verify-pickup", {
+      method: "POST",
+      body: JSON.stringify({ pickupCode }),
     }),
 };

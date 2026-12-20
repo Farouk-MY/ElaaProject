@@ -9,7 +9,7 @@ export type OfferCategory =
 
 export type OfferStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED";
 
-export type ReservationStatus = "RESERVED" | "PICKED_UP" | "CANCELLED";
+export type ReservationStatus = "RESERVED" | "PICKED_UP" | "CANCELLED" | "EXPIRED";
 
 export interface BusinessSummary {
   id: string;
@@ -41,6 +41,7 @@ export interface OfferItem {
   imageUrl: string | null;
   originalPriceKurus: number;
   discountedPriceKurus: number;
+  discountBasisPoints?: number;
   totalQuantity: number;
   availableQuantity: number;
   pickupStartAt: string;
@@ -53,6 +54,14 @@ export interface OfferItem {
   isReservable: boolean;
   reservationsCount?: number;
   business: BusinessSummary;
+}
+
+export interface MarketplaceStatsResponse {
+  activeOffersCount: number;
+  partnerBusinessesCount: number;
+  citiesCount: number;
+  avgDiscountPercent: number;
+  availableBasketsCount: number;
 }
 
 export interface PaginationMeta {
@@ -73,8 +82,8 @@ export interface ReservationCustomerSummary {
   id: string;
   firstName: string;
   lastName: string;
-  email: string;
-  phone: string | null;
+  email?: string;
+  phone?: string | null;
 }
 
 export interface ReservationItem {
@@ -82,11 +91,14 @@ export interface ReservationItem {
   customerId: string;
   offerId: string;
   quantity: number;
+  originalUnitPriceKurus: number;
+  discountedUnitPriceKurus: number;
   totalPriceKurus: number;
   pickupCode: string;
   status: ReservationStatus;
   pickedUpAt: string | null;
   cancelledAt: string | null;
+  expiredAt: string | null;
   createdAt: string;
   updatedAt: string;
   customer: ReservationCustomerSummary;
@@ -112,7 +124,51 @@ export interface ReservationItem {
   };
 }
 
+export interface VerifiedPickupReservation {
+  id: string;
+  quantity: number;
+  originalUnitPriceKurus: number;
+  discountedUnitPriceKurus: number;
+  totalPriceKurus: number;
+  pickupCode: string;
+  status: ReservationStatus;
+  pickedUpAt: string | null;
+  customer: {
+    id: string;
+    firstName: string;
+    lastName: string;
+  };
+  offer: {
+    id: string;
+    title: string;
+    category: OfferCategory;
+    pickupStartAt: string;
+    pickupEndAt: string;
+    business: {
+      id: string;
+      name: string;
+      city: string;
+    };
+  };
+}
+
+export interface CustomerReservationsSummary {
+  activeCount: number;
+  completedCount: number;
+  cancelledCount: number;
+  expiredCount: number;
+  totalCount: number;
+  totalSavedKurus: number;
+}
+
+export interface PaginatedReservationsResponse {
+  items: ReservationItem[];
+  meta: PaginationMeta;
+  summary?: CustomerReservationsSummary;
+}
+
 export interface PartnerDashboardStats {
+  totalOffers: number;
   activeOffers: number;
   pausedOffers: number;
   draftOffers: number;
@@ -122,6 +178,7 @@ export interface PartnerDashboardStats {
   pendingPickups: number;
   completedPickups: number;
   cancelledReservations: number;
+  expiredReservations: number;
   rescuedUnits: number;
   realizedRevenueKurus: number;
   pendingRevenueKurus: number;
@@ -133,12 +190,20 @@ export interface PartnerDashboardResponse {
   recentReservations: Array<{
     id: string;
     quantity: number;
+    originalUnitPriceKurus: number;
+    discountedUnitPriceKurus: number;
     totalPriceKurus: number;
     pickupCode: string;
     status: ReservationStatus;
     createdAt: string;
     pickedUpAt: string | null;
-    customer: ReservationCustomerSummary;
+    cancelledAt: string | null;
+    expiredAt: string | null;
+    customer: {
+      id: string;
+      firstName: string;
+      lastName: string;
+    };
     offer: {
       id: string;
       title: string;

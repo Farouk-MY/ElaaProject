@@ -15,6 +15,14 @@ interface RequestWithContext extends Request {
   user?: AuthenticatedUser;
 }
 
+function sanitizePath(rawUrl: string | undefined): string {
+  if (!rawUrl) {
+    return '/';
+  }
+  const queryStart = rawUrl.indexOf('?');
+  return queryStart >= 0 ? rawUrl.slice(0, queryStart) : rawUrl;
+}
+
 @Injectable()
 export class RequestLoggingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');
@@ -35,6 +43,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
     req.requestId = requestId;
     res.setHeader('X-Request-Id', requestId);
 
+    const safePath = sanitizePath(req.originalUrl ?? req.url);
     const startedAt = Date.now();
 
     return next.handle().pipe(
@@ -44,7 +53,7 @@ export class RequestLoggingInterceptor implements NestInterceptor {
           this.logger.log('Request completed', {
             requestId,
             method: req.method,
-            path: req.originalUrl ?? req.url,
+            path: safePath,
             statusCode: res.statusCode,
             durationMs,
             userId: req.user?.id ?? null,
@@ -54,14 +63,17 @@ export class RequestLoggingInterceptor implements NestInterceptor {
         error: (err: unknown) => {
           const durationMs = Date.now() - startedAt;
           const statusCode =
-            typeof err === 'object' && err !== null && 'getStatus' in err && typeof err.getStatus === 'function'
+            typeof err === 'object' &&
+            err !== null &&
+            'getStatus' in err &&
+            typeof err.getStatus === 'function'
               ? (err.getStatus() as number)
               : 500;
 
           this.logger.warn('Request failed', {
             requestId,
             method: req.method,
-            path: req.originalUrl ?? req.url,
+            path: safePath,
             statusCode,
             durationMs,
             userId: req.user?.id ?? null,

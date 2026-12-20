@@ -12,6 +12,14 @@ interface RequestWithMeta extends Request {
   requestId?: string;
 }
 
+function sanitizePath(rawUrl: string | undefined): string {
+  if (!rawUrl) {
+    return '/';
+  }
+  const queryStart = rawUrl.indexOf('?');
+  return queryStart >= 0 ? rawUrl.slice(0, queryStart) : rawUrl;
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -23,7 +31,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const requestId = request.requestId ?? (request.headers['x-request-id'] as string | undefined);
     const timestamp = new Date().toISOString();
-    const path = request.originalUrl ?? request.url;
+    const path = sanitizePath(request.originalUrl ?? request.url);
 
     if (exception instanceof HttpException) {
       const status = exception.getStatus();

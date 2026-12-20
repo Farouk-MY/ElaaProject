@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { businessesApi, offersApi } from "@/lib/api";
+import { offersApi } from "@/lib/api";
 import { useMarketplaceSync } from "@/lib/live-sync";
+import type { MarketplaceStatsResponse } from "@/lib/types";
 
 export function HeroLiveStats() {
-  const [liveOffers, setLiveOffers] = useState<number | null>(null);
-  const [avgDiscount, setAvgDiscount] = useState<number | null>(null);
-  const [citiesCount, setCitiesCount] = useState<number | null>(null);
+  const [stats, setStats] = useState<MarketplaceStatsResponse | null>(null);
   const [nonce, setNonce] = useState(0);
 
   const refresh = useCallback(() => {
@@ -17,31 +16,21 @@ export function HeroLiveStats() {
   useMarketplaceSync(refresh);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
-    Promise.all([
-      offersApi.listPublic({ availableOnly: true, limit: 50 }),
-      businessesApi.listCities(),
-    ])
-      .then(([offersRes, citiesRes]) => {
-        if (!active) return;
-        setLiveOffers(offersRes.meta.total);
-        setCitiesCount(citiesRes.cities.length);
-        if (offersRes.items.length > 0) {
-          const avg = Math.round(
-            offersRes.items.reduce((sum, item) => sum + item.discountPercent, 0) /
-              offersRes.items.length,
-          );
-          setAvgDiscount(avg);
-        } else {
-          setAvgDiscount(0);
-        }
+
+    offersApi
+      .getStats({ signal: controller.signal })
+      .then((res) => {
+        if (active) setStats(res);
       })
       .catch(() => {
-        // Keep graceful fallback when API is unreachable
+        // Keep graceful fallback when API is temporarily unreachable
       });
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [nonce]);
 
@@ -49,21 +38,23 @@ export function HeroLiveStats() {
     <div className="mt-5 grid grid-cols-3 gap-3">
       <div className="rounded-2xl bg-white/10 p-3.5">
         <p className="font-mono-tabular text-xl font-bold text-[#8FBF70]">
-          {avgDiscount !== null ? (avgDiscount > 0 ? `-${avgDiscount}%` : "0%") : "—"}
+          {stats !== null ? (stats.avgDiscountPercent > 0 ? `-${stats.avgDiscountPercent}%` : "0%") : "—"}
         </p>
         <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Live avg. savings</p>
       </div>
       <div className="rounded-2xl bg-white/10 p-3.5">
         <p className="font-mono-tabular text-xl font-bold text-[#F28B62]">
-          {liveOffers !== null ? liveOffers : "—"}
+          {stats !== null ? stats.activeOffersCount : "—"}
         </p>
         <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Active offers now</p>
       </div>
       <div className="rounded-2xl bg-white/10 p-3.5">
         <p className="font-mono-tabular text-xl font-bold text-white">
-          {citiesCount !== null ? `${citiesCount} ${citiesCount === 1 ? "City" : "Cities"}` : "—"}
+          {stats !== null ? stats.partnerBusinessesCount : "—"}
         </p>
-        <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">Local partners</p>
+        <p className="mt-0.5 text-[11px] text-[#E7F2DF]/85">
+          Local partner{stats?.partnerBusinessesCount === 1 ? "" : "s"}
+        </p>
       </div>
     </div>
   );

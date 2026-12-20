@@ -12,14 +12,21 @@ import {
   X,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { OfferCard } from "@/components/offers/offer-card";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OfferGridSkeleton } from "@/components/ui/skeletons";
-import { businessesApi, offersApi, type OffersFilterParams } from "@/lib/api";
+import { businessesApi, offersApi } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
 import { useMarketplaceSync } from "@/lib/live-sync";
+import {
+  DEFAULT_OFFER_FILTERS,
+  parseOfferFiltersFromSearchParams,
+  serializeOfferFiltersToQueryString,
+  type AppliedOfferFilters,
+  type OfferSortBy,
+} from "@/lib/offer-filters";
 import type { OfferCategory, OfferItem, PaginationMeta } from "@/lib/types";
 
 const CATEGORIES: Array<{ value: OfferCategory | ""; label: string }> = [
@@ -34,154 +41,154 @@ const CATEGORIES: Array<{ value: OfferCategory | ""; label: string }> = [
 export function ExploreOffersClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const searchParamsString = searchParams.toString();
 
-  const initialSearch = searchParams.get("search") ?? "";
-  const initialCategory = (searchParams.get("category") ?? "") as OfferCategory | "";
-  const initialCity = searchParams.get("city") ?? "";
-  const initialSort = (searchParams.get("sortBy") ?? "newest") as NonNullable<
-    OffersFilterParams["sortBy"]
-  >;
-  const initialAvailableOnly = searchParams.get("availableOnly") === "true";
-  const initialMaxPrice = searchParams.get("maxPriceKurus") ?? "";
-  const initialPage = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
-
-  const [searchInput, setSearchInput] = useState(initialSearch);
-  const [cityInput, setCityInput] = useState(initialCity);
-  const [category, setCategory] = useState<OfferCategory | "">(initialCategory);
-  const [sortBy, setSortBy] = useState<NonNullable<OffersFilterParams["sortBy"]>>(initialSort);
-  const [availableOnly, setAvailableOnly] = useState(initialAvailableOnly);
-  const [maxPriceKurus, setMaxPriceKurus] = useState(initialMaxPrice);
-  const [page, setPage] = useState(initialPage);
-
-  const [cities, setCities] = useState<string[]>([]);
-  const [offers, setOffers] = useState<OfferItem[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    businessesApi
-      .listCities()
-      .then((res) => setCities(res.cities))
-      .catch(() => setCities([]));
-  }, []);
-
-  const syncUrl = useCallback(
-    (next: {
-      search: string;
-      category: OfferCategory | "";
-      city: string;
-      sortBy: NonNullable<OffersFilterParams["sortBy"]>;
-      availableOnly: boolean;
-      maxPriceKurus: string;
-      page: number;
-    }) => {
-      const sp = new URLSearchParams();
-      if (next.search.trim()) sp.set("search", next.search.trim());
-      if (next.category) sp.set("category", next.category);
-      if (next.city.trim()) sp.set("city", next.city.trim());
-      if (next.sortBy !== "newest") sp.set("sortBy", next.sortBy);
-      if (next.availableOnly) sp.set("availableOnly", "true");
-      if (next.maxPriceKurus) sp.set("maxPriceKurus", next.maxPriceKurus);
-      if (next.page > 1) sp.set("page", String(next.page));
-      const qs = sp.toString();
-      router.replace(`/offers${qs ? `?${qs}` : ""}`, { scroll: false });
-    },
-    [router],
+  // URL searchParams are the single source of truth so browser Back/Forward always restores filters
+  const applied = useMemo(
+    () => parseOfferFiltersFromSearchParams(new URLSearchParams(searchParamsString)),
+    [searchParamsString],
   );
 
+  // Draft text inputs separated from applied filters so typing never fires per-keystroke API requests
+  const [draftState, setDraftState] = useState<{
+    syncedKey: string;
+    search: string;
+    city: string;
+  }>({
+    syncedKey: searchParamsString,
+    search: applied.search,
+    city: applied.city,
+  });
+
+  const draftSearch = draftState.syncedKey === searchParamsString ? draftState.search : applied.search;
+  const draftCity = draftState.syncedKey === searchParamsString ? draftState.city : applied.city;
+
+  const [cities, setCities] = useState<string[]>([]);
   const [reloadNonce, setReloadNonce] = useState(0);
 
-  const fetchOffers = useCallback(() => {
+  const requestKey = `${searchParamsString}|${reloadNonce}`;
+  const [resultState, setResultState] = useState<{
+    settledKey: string;
+    offers: OfferItem[];
+    meta: PaginationMeta | null;
+    error: string | null;
+  }>({
+    settledKey: "",
+    offers: [],
+    meta: null,
+    error: null,
+  });
+
+  const isLoading = resultState.settledKey !== requestKey;
+  const activeRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    businessesApi
+      .listCities({ signal: controller.signal })
+      .then((res) => setCities(res.cities))
+      .catch(() => {
+        // Ignore abort / network failures on optional datalist
+      });
+    return () => controller.abort();
+  }, []);
+
+  const refreshOffers = useCallback(() => {
     setReloadNonce((n) => n + 1);
   }, []);
 
-  useMarketplaceSync(fetchOffers);
+  useMarketplaceSync(refreshOffers);
 
   useEffect(() => {
-    let active = true;
-    offersApi
-      .listPublic({
-        search: searchInput.trim() || undefined,
-        category: category || undefined,
-        city: cityInput.trim() || undefined,
-        maxPriceKurus: maxPriceKurus ? Number(maxPriceKurus) : undefined,
-        availableOnly,
-        sortBy,
-        page,
-        limit: 12,
-      })
-      .then((res) => {
-        if (active) {
-          setOffers(res.items);
-          setMeta(res.meta);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Failed to load surplus food offers");
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [searchInput, category, cityInput, maxPriceKurus, availableOnly, sortBy, page, reloadNonce]);
+    const controller = new AbortController();
+    const currentId = activeRequestIdRef.current + 1;
+    activeRequestIdRef.current = currentId;
 
-  function applyFilters(
-    overrides: Partial<{
-      search: string;
-      category: OfferCategory | "";
-      city: string;
-      sortBy: NonNullable<OffersFilterParams["sortBy"]>;
-      availableOnly: boolean;
-      maxPriceKurus: string;
-      page: number;
-    }>,
-  ) {
-    const next = {
-      search: overrides.search ?? searchInput,
-      category: overrides.category ?? category,
-      city: overrides.city ?? cityInput,
-      sortBy: overrides.sortBy ?? sortBy,
-      availableOnly: overrides.availableOnly ?? availableOnly,
-      maxPriceKurus: overrides.maxPriceKurus ?? maxPriceKurus,
+    offersApi
+      .listPublic(
+        {
+          search: applied.search || undefined,
+          category: applied.category || undefined,
+          city: applied.city || undefined,
+          maxPriceKurus: applied.maxPriceKurus ? Number(applied.maxPriceKurus) : undefined,
+          availableOnly: applied.availableOnly,
+          sortBy: applied.sortBy,
+          page: applied.page,
+          limit: 12,
+        },
+        { signal: controller.signal },
+      )
+      .then((res) => {
+        if (activeRequestIdRef.current !== currentId) return;
+        setResultState({
+          settledKey: requestKey,
+          offers: res.items,
+          meta: res.meta,
+          error: null,
+        });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (activeRequestIdRef.current !== currentId) return;
+        setResultState((prev) => ({
+          settledKey: requestKey,
+          offers: prev.offers,
+          meta: prev.meta,
+          error: err instanceof Error ? err.message : "Failed to load surplus food offers",
+        }));
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [applied, requestKey]);
+
+  function commitFilters(overrides: Partial<AppliedOfferFilters>) {
+    const next: AppliedOfferFilters = {
+      search: (overrides.search ?? draftSearch).trim(),
+      city: (overrides.city ?? draftCity).trim(),
+      category: overrides.category ?? applied.category,
+      sortBy: overrides.sortBy ?? applied.sortBy,
+      availableOnly: overrides.availableOnly ?? applied.availableOnly,
+      maxPriceKurus: overrides.maxPriceKurus ?? applied.maxPriceKurus,
       page: overrides.page ?? 1,
     };
 
-    setSearchInput(next.search);
-    setCategory(next.category);
-    setCityInput(next.city);
-    setSortBy(next.sortBy);
-    setAvailableOnly(next.availableOnly);
-    setMaxPriceKurus(next.maxPriceKurus);
-    setPage(next.page);
-    syncUrl(next);
+    const qs = serializeOfferFiltersToQueryString(next);
+    const nextUrl = `/offers${qs ? `?${qs}` : ""}`;
+    if (qs === searchParamsString) {
+      setReloadNonce((n) => n + 1);
+    } else {
+      router.push(nextUrl, { scroll: false });
+    }
   }
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
-    applyFilters({ page: 1 });
+    commitFilters({ search: draftSearch, city: draftCity, page: 1 });
   }
 
   function clearAllFilters() {
-    applyFilters({
-      search: "",
-      category: "",
-      city: "",
-      sortBy: "newest",
-      availableOnly: false,
-      maxPriceKurus: "",
-      page: 1,
-    });
+    setDraftState({ syncedKey: "", search: "", city: "" });
+    commitFilters(DEFAULT_OFFER_FILTERS);
   }
 
   const hasActiveFilters = Boolean(
-    searchInput || category || cityInput || availableOnly || maxPriceKurus,
+    applied.search ||
+      applied.category ||
+      applied.city ||
+      applied.availableOnly ||
+      applied.maxPriceKurus ||
+      draftSearch.trim() ||
+      draftCity.trim(),
   );
+
+  const hasPendingTextChanges =
+    draftSearch.trim() !== applied.search || draftCity.trim() !== applied.city;
+
+  const { offers, meta, error } = resultState;
 
   return (
     <div className="space-y-8">
@@ -190,10 +197,7 @@ export function ExploreOffersClient() {
         aria-label="Filter surplus offers"
         className="rounded-2xl border border-[#DCD9CC] bg-white p-5 shadow-xs space-y-5"
       >
-        <form
-          onSubmit={handleSearchSubmit}
-          className="grid grid-cols-1 gap-3 md:grid-cols-12"
-        >
+        <form onSubmit={handleSearchSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="relative md:col-span-5">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4E5C53]"
@@ -205,8 +209,14 @@ export function ExploreOffersClient() {
             <input
               id="explore-search"
               type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
+              value={draftSearch}
+              onChange={(e) =>
+                setDraftState({
+                  syncedKey: searchParamsString,
+                  search: e.target.value,
+                  city: draftCity,
+                })
+              }
               placeholder="Search bakery, pastry box, meal, business..."
               className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] pl-10 pr-4 text-sm text-[#202923] placeholder:text-[#4E5C53]/80 focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
             />
@@ -224,8 +234,14 @@ export function ExploreOffersClient() {
               id="explore-city"
               list="lastcall-cities-list"
               type="text"
-              value={cityInput}
-              onChange={(e) => applyFilters({ city: e.target.value, page: 1 })}
+              value={draftCity}
+              onChange={(e) =>
+                setDraftState({
+                  syncedKey: searchParamsString,
+                  search: draftSearch,
+                  city: e.target.value,
+                })
+              }
               placeholder="All locations (Istanbul, Izmir...)"
               className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] pl-10 pr-4 text-sm text-[#202923] placeholder:text-[#4E5C53]/80 focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
             />
@@ -246,10 +262,10 @@ export function ExploreOffersClient() {
             </label>
             <select
               id="explore-sort"
-              value={sortBy}
+              value={applied.sortBy}
               onChange={(e) =>
-                applyFilters({
-                  sortBy: e.target.value as NonNullable<OffersFilterParams["sortBy"]>,
+                commitFilters({
+                  sortBy: e.target.value as OfferSortBy,
                   page: 1,
                 })
               }
@@ -264,22 +280,26 @@ export function ExploreOffersClient() {
 
           <div className="md:col-span-2">
             <Button type="submit" className="w-full h-11">
-              Search
+              {hasPendingTextChanges ? "Apply Search" : "Search"}
             </Button>
           </div>
         </form>
 
         {/* Category chips + Secondary filters */}
         <div className="flex flex-col gap-4 border-t border-[#EFECE1] pt-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Filter by category"
+          >
             {CATEGORIES.map((item) => {
-              const active = category === item.value;
+              const active = applied.category === item.value;
               return (
                 <button
                   key={item.value || "ALL"}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => applyFilters({ category: item.value, page: 1 })}
+                  onClick={() => commitFilters({ category: item.value, page: 1 })}
                   className={`h-9 rounded-full px-4 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35] focus-visible:ring-offset-2 ${
                     active
                       ? "bg-[#173F35] text-white"
@@ -300,8 +320,8 @@ export function ExploreOffersClient() {
               </label>
               <select
                 id="explore-max-price"
-                value={maxPriceKurus}
-                onChange={(e) => applyFilters({ maxPriceKurus: e.target.value, page: 1 })}
+                value={applied.maxPriceKurus}
+                onChange={(e) => commitFilters({ maxPriceKurus: e.target.value, page: 1 })}
                 className="h-9 rounded-lg border border-[#DCD9CC] bg-[#F8F6EF] px-2.5 text-xs font-semibold text-[#202923] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
               >
                 <option value="">Any price</option>
@@ -313,10 +333,10 @@ export function ExploreOffersClient() {
 
             <button
               type="button"
-              aria-pressed={availableOnly}
-              onClick={() => applyFilters({ availableOnly: !availableOnly, page: 1 })}
+              aria-pressed={applied.availableOnly}
+              onClick={() => commitFilters({ availableOnly: !applied.availableOnly, page: 1 })}
               className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35] ${
-                availableOnly
+                applied.availableOnly
                   ? "border-[#173F35] bg-[#E7F2DF] text-[#173F35]"
                   : "border-[#DCD9CC] bg-white text-[#4E5C53] hover:bg-[#F8F6EF]"
               }`}
@@ -358,7 +378,7 @@ export function ExploreOffersClient() {
           className="rounded-2xl border border-[#B91C1C]/30 bg-white p-8 text-center space-y-4"
         >
           <p className="font-semibold text-[#991B1B]">{error}</p>
-          <Button variant="secondary" size="sm" onClick={() => void fetchOffers()}>
+          <Button variant="secondary" size="sm" onClick={refreshOffers}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             Try again
           </Button>
@@ -393,7 +413,7 @@ export function ExploreOffersClient() {
                 variant="secondary"
                 size="sm"
                 disabled={!meta.hasPrevPage}
-                onClick={() => applyFilters({ page: meta.page - 1 })}
+                onClick={() => commitFilters({ page: meta.page - 1 })}
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 Previous
@@ -405,7 +425,7 @@ export function ExploreOffersClient() {
                 variant="secondary"
                 size="sm"
                 disabled={!meta.hasNextPage}
-                onClick={() => applyFilters({ page: meta.page + 1 })}
+                onClick={() => commitFilters({ page: meta.page + 1 })}
               >
                 Next
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />

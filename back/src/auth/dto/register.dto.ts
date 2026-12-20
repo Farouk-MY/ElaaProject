@@ -72,7 +72,7 @@ export class RegisterDto {
   @MaxLength(60)
   firstName: string;
 
-  @ApiProperty({ example: 'Ben Salem' })
+  @ApiProperty({ example: 'Yılmaz' })
   @Transform(trimString)
   @IsString()
   @MinLength(2, { message: 'Last name must be at least 2 characters' })

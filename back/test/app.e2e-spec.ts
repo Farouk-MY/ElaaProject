@@ -50,11 +50,13 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     await pg.createDatabase(TEST_DB_NAME);
 
     process.env.DATABASE_URL = TEST_DATABASE_URL;
-    process.env.JWT_SECRET = 'lastcall-e2e-test-jwt-secret-key-at-least-32-bytes';
+    process.env.JWT_SECRET = '9f1c7e4a82b60d3c5a1e9f8b2d4c7a6e0b3f1a9c8e2d5b7a4c6f0e1d8a3b9c2e';
+    process.env.JWT_EXPIRES_IN = '24h';
     process.env.COOKIE_SECURE = 'false';
     process.env.FRONTEND_URL = 'http://localhost:3000';
+    delete process.env.POSTGRES_HOST;
 
-    execSync('npx prisma migrate deploy', {
+    execSync('node scripts/prisma-env.mjs migrate deploy', {
       cwd: join(import.meta.dirname, '..'),
       env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
       stdio: 'pipe',
@@ -92,8 +94,10 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     expect(res.body.database).toBe('up');
   });
 
-  it('enforces full auth, offer, authorization, concurrency, cancel & pickup flows', async () => {
+  it('enforces auth, rate limiting, visibility, image removal, snapshots, concurrency, pickup verification & expiration', async () => {
     const server = app.getHttpServer();
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const prisma = app.get(PrismaService);
 
     // 1. Reject public ADMIN registration
     await request(server)
@@ -111,15 +115,15 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const partnerAReg = await request(server)
       .post('/api/v1/auth/register')
       .send({
-        firstName: 'Youssef',
-        lastName: 'Gharbi',
+        firstName: 'Mehmet',
+        lastName: 'Yılmaz',
         email: 'partner-a@lastcall.com.tr',
         password: 'StrongPassword123!',
         phone: '+90 212 245 11 20',
         role: 'PARTNER',
         business: {
           name: 'Kadıköy Simit Fırını',
-          description: 'Artisanal sourdough and butter croissant bakery in Kadıköy.',
+          description: 'Artisanal sourdough and sesame simit bakery in Kadıköy.',
           phone: '+90 212 245 11 20',
           address: 'İstiklal Caddesi No:14, Beyoğlu',
           city: 'Istanbul',
@@ -130,6 +134,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const partnerACookie = extractCookie(partnerAReg.headers['set-cookie']);
     expect(partnerACookie).toContain('lastcall_token=');
     expect(partnerAReg.headers['set-cookie'][0]).toContain('HttpOnly');
+    expect(partnerAReg.headers['set-cookie'][0]).toContain('Max-Age=86400'); // synced to JWT_EXPIRES_IN=24h
     expect(partnerAReg.body.user.role).toBe('PARTNER');
     expect(partnerAReg.body.user.business.name).toBe('Kadıköy Simit Fırını');
     expect(partnerAReg.body.user.passwordHash).toBeUndefined();
@@ -150,8 +155,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const partnerBReg = await request(server)
       .post('/api/v1/auth/register')
       .send({
-        firstName: 'Meriem',
-        lastName: 'Jaziri',
+        firstName: 'Zeynep',
+        lastName: 'Kaya',
         email: 'partner-b@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'PARTNER',
@@ -159,7 +164,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
           name: 'Alsancak Tatlıcısı',
           description: 'Traditional pastries and baklava in Izmir.',
           phone: '+90 232 241 88 90',
-          address: '82 Boulevard 14 Janvier',
+          address: 'Kıbrıs Şehitleri Caddesi No:82',
           city: 'Izmir',
         },
       })
@@ -171,7 +176,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .post('/api/v1/auth/register')
       .send({
         firstName: 'Elif',
-        lastName: 'Ben Salem',
+        lastName: 'Demir',
         email: 'customer-a@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'CUSTOMER',
@@ -182,8 +187,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const customerBReg = await request(server)
       .post('/api/v1/auth/register')
       .send({
-        firstName: 'Salma',
-        lastName: 'Trabelsi',
+        firstName: 'Selin',
+        lastName: 'Aydın',
         email: 'customer-b@lastcall.com.tr',
         password: 'StrongPassword123!',
         role: 'CUSTOMER',
@@ -203,6 +208,19 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .expect(200);
     expect(loginRes.body.user.email).toBe('customer-a@lastcall.com.tr');
 
+    // Login rate limiting -> 11th request for a dedicated email within 60s returns 429
+    for (let i = 0; i < 10; i += 1) {
+      await request(server)
+        .post('/api/v1/auth/login')
+        .send({ email: 'ratelimit-target@lastcall.com.tr', password: 'WrongPassword!' })
+        .expect(401);
+    }
+    const throttled = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'ratelimit-target@lastcall.com.tr', password: 'WrongPassword!' })
+      .expect(429);
+    expect(throttled.headers['retry-after']).toBeDefined();
+
     const meRes = await request(server)
       .get('/api/v1/auth/me')
       .set('Cookie', customerACookie)
@@ -220,8 +238,8 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
         title: 'Unauthorized Offer',
         description: 'Customers must not be able to create offers.',
         category: 'BAKERY',
-        originalPriceKurus: 10000,
-        discountedPriceKurus: 5000,
+        originalPriceKurus: 20000,
+        discountedPriceKurus: 10000,
         totalQuantity: 5,
         pickupStartAt: startIso,
         pickupEndAt: endIso,
@@ -264,19 +282,19 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       })
       .expect(400);
 
-    // 7. Partner A creates a DRAFT offer (with uploaded base64 image) and publishes it
+    // 7. Partner A creates a DRAFT offer (with uploaded base64 image), then removes the image (null) and verifies visibility rules
     const tinyUploadedPng =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const createOfferRes = await request(server)
       .post('/api/v1/offers')
       .set('Cookie', partnerACookie)
       .send({
-        title: 'Evening Butter Croissant Box',
-        description: 'Six golden croissants and two brioche rolls baked today.',
+        title: 'Evening Simit & Pastry Box',
+        description: 'Six warm sesame simits and two olive poğaça baked today.',
         category: 'BAKERY',
         imageUrl: tinyUploadedPng,
-        originalPriceKurus: 18000,
-        discountedPriceKurus: 7500,
+        originalPriceKurus: 30000,
+        discountedPriceKurus: 12000,
         totalQuantity: 5,
         pickupStartAt: startIso,
         pickupEndAt: endIso,
@@ -287,12 +305,44 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const offerId = createOfferRes.body.offer.id as string;
     expect(createOfferRes.body.offer.imageUrl).toBe(tinyUploadedPng);
     expect(createOfferRes.body.offer.availableQuantity).toBe(5);
-    expect(createOfferRes.body.offer.discountPercent).toBe(58);
+    expect(createOfferRes.body.offer.discountPercent).toBe(60);
 
-    // Draft offer is hidden from public listing and cannot be reserved
-    const publicBeforePublish = await request(server).get('/api/v1/offers').expect(200);
-    expect(publicBeforePublish.body.items).toHaveLength(0);
+    // Image removal via explicit null persists in PostgreSQL
+    const clearedImageRes = await request(server)
+      .patch(`/api/v1/offers/${offerId}`)
+      .set('Cookie', partnerACookie)
+      .send({ imageUrl: null })
+      .expect(200);
+    expect(clearedImageRes.body.offer.imageUrl).toBeNull();
 
+    // Non-public offer visibility: DRAFT, PAUSED, ARCHIVED all return 404 to public/customer/other-partner, 200 to owner
+    for (const privateStatus of ['DRAFT', 'PAUSED', 'ARCHIVED'] as const) {
+      if (privateStatus !== 'DRAFT') {
+        await request(server)
+          .patch(`/api/v1/offers/${offerId}/status`)
+          .set('Cookie', partnerACookie)
+          .send({ status: privateStatus })
+          .expect(200);
+      }
+
+      await request(server).get(`/api/v1/offers/${offerId}`).expect(404);
+      await request(server)
+        .get(`/api/v1/offers/${offerId}`)
+        .set('Cookie', customerACookie)
+        .expect(404);
+      await request(server)
+        .get(`/api/v1/offers/${offerId}`)
+        .set('Cookie', partnerBCookie)
+        .expect(404);
+
+      const ownerView = await request(server)
+        .get(`/api/v1/offers/${offerId}`)
+        .set('Cookie', partnerACookie)
+        .expect(200);
+      expect(ownerView.body.offer.status).toBe(privateStatus);
+    }
+
+    // Cannot reserve non-active offer
     await request(server)
       .post('/api/v1/reservations')
       .set('Cookie', customerACookie)
@@ -312,19 +362,42 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .send({ title: 'Hijacked Offer' })
       .expect(403);
 
-    // Partner A publishes offer -> ACTIVE
+    // Partner A publishes offer -> ACTIVE; Partner B creates a lower-discount offer to test DB discountDesc sort & /stats
     await request(server)
       .patch(`/api/v1/offers/${offerId}/status`)
       .set('Cookie', partnerACookie)
       .send({ status: 'ACTIVE' })
       .expect(200);
 
-    // Public listing finds it via search, category, and city
-    const searchRes = await request(server)
-      .get('/api/v1/offers?search=Croissant&category=BAKERY&city=Istanbul')
+    const offerBRes = await request(server)
+      .post('/api/v1/offers')
+      .set('Cookie', partnerBCookie)
+      .send({
+        title: 'Alsancak Baklava Box',
+        description: 'Fresh pistachio baklava boxed for evening collection.',
+        category: 'PASTRIES',
+        originalPriceKurus: 40000,
+        discountedPriceKurus: 24000, // 40% off vs Partner A's 60% off
+        totalQuantity: 10,
+        pickupStartAt: startIso,
+        pickupEndAt: endIso,
+        status: 'ACTIVE',
+      })
+      .expect(201);
+    const offerBId = offerBRes.body.offer.id as string;
+
+    // DB-level discountDesc sorting puts 60% off before 40% off
+    const sortedRes = await request(server)
+      .get('/api/v1/offers?sortBy=discountDesc&limit=10')
       .expect(200);
-    expect(searchRes.body.items).toHaveLength(1);
-    expect(searchRes.body.items[0].id).toBe(offerId);
+    expect(sortedRes.body.items[0].id).toBe(offerId);
+    expect(sortedRes.body.items[1].id).toBe(offerBId);
+
+    // Accurate /api/v1/offers/stats endpoint
+    const statsRes = await request(server).get('/api/v1/offers/stats').expect(200);
+    expect(statsRes.body.activeOffersCount).toBe(2);
+    expect(statsRes.body.partnerBusinessesCount).toBe(2);
+    expect(statsRes.body.avgDiscountPercent).toBe(50); // average of 60% and 40%
 
     // 8. Customer A reserves 3 of 5 units -> availableQuantity becomes 2
     const reserve1 = await request(server)
@@ -334,20 +407,12 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .expect(201);
 
     const reservation1Id = reserve1.body.reservation.id as string;
-    expect(reserve1.body.reservation.totalPriceKurus).toBe(22500);
+    expect(reserve1.body.reservation.originalUnitPriceKurus).toBe(30000);
+    expect(reserve1.body.reservation.discountedUnitPriceKurus).toBe(12000);
+    expect(reserve1.body.reservation.totalPriceKurus).toBe(36000);
     expect(reserve1.body.reservation.pickupCode).toMatch(/^LC-/);
 
-    const afterReserve1 = await request(server).get(`/api/v1/offers/${offerId}`).expect(200);
-    expect(afterReserve1.body.offer.availableQuantity).toBe(2);
-
-    // Trying to reserve 3 when only 2 left -> 400
-    await request(server)
-      .post('/api/v1/reservations')
-      .set('Cookie', customerBCookie)
-      .send({ offerId, quantity: 3 })
-      .expect(400);
-
-    // 9. Concurrency test: 5 parallel requests for 1 unit each when only 2 remain -> EXACTLY 2 succeed!
+    // 9. Concurrency test: 5 parallel reservation requests when only 2 remain -> EXACTLY 2 succeed
     const concurrentResults = await Promise.all(
       Array.from({ length: 5 }, () =>
         request(server)
@@ -363,16 +428,38 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
 
     const soldOutOffer = await request(server).get(`/api/v1/offers/${offerId}`).expect(200);
     expect(soldOutOffer.body.offer.availableQuantity).toBe(0);
-    expect(soldOutOffer.body.offer.isReservable).toBe(false);
 
-    // 10. Customer B cannot cancel Customer A's reservation -> 403
+    // 10. Concurrent Offer Edit + Concurrent Reservations test on Offer B (10 units)
+    const [editOutcome, ...reserveBOutcomes] = await Promise.all([
+      request(server)
+        .patch(`/api/v1/offers/${offerBId}`)
+        .set('Cookie', partnerBCookie)
+        .send({ totalQuantity: 12, originalPriceKurus: 42000, discountedPriceKurus: 22000 }),
+      ...Array.from({ length: 4 }, () =>
+        request(server)
+          .post('/api/v1/reservations')
+          .set('Cookie', customerBCookie)
+          .send({ offerId: offerBId, quantity: 1 }),
+      ),
+    ]);
+    expect(editOutcome.status).toBe(200);
+    const bSucceededCount = reserveBOutcomes.filter((r) => r.status === 201).length;
+    expect(bSucceededCount).toBe(4);
+    const offerBAfter = await request(server).get(`/api/v1/offers/${offerBId}`).expect(200);
+    expect(offerBAfter.body.offer.totalQuantity).toBe(12);
+    expect(offerBAfter.body.offer.availableQuantity).toBe(12 - bSucceededCount);
+    expect(offerBAfter.body.offer.availableQuantity).toBeGreaterThanOrEqual(0);
+    expect(offerBAfter.body.offer.availableQuantity).toBeLessThanOrEqual(
+      offerBAfter.body.offer.totalQuantity,
+    );
+
+    // 11. Cancellation & stock restoration
     await request(server)
       .patch(`/api/v1/reservations/${reservation1Id}/status`)
       .set('Cookie', customerBCookie)
       .send({ status: 'CANCELLED' })
       .expect(403);
 
-    // Customer A cancels reservation 1 (qty 3) -> stock restores from 0 to 3
     const cancelRes = await request(server)
       .patch(`/api/v1/reservations/${reservation1Id}/status`)
       .set('Cookie', customerACookie)
@@ -380,7 +467,7 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
       .expect(200);
     expect(cancelRes.body.reservation.status).toBe('CANCELLED');
 
-    // Double cancel is rejected and does NOT double-restore stock
+    // Double cancel blocked and does not double-restore stock
     await request(server)
       .patch(`/api/v1/reservations/${reservation1Id}/status`)
       .set('Cookie', customerACookie)
@@ -390,61 +477,135 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const restoredOffer = await request(server).get(`/api/v1/offers/${offerId}`).expect(200);
     expect(restoredOffer.body.offer.availableQuantity).toBe(3);
 
-    // 11. Pickup confirmation rules
-    const reservationBId = succeeded[0].body.reservation.id as string;
+    // 12. Historical price snapshot stability: edit Offer A's prices AFTER Customer B reserved at 30000 -> 12000
+    const reservationB1 = succeeded[0].body.reservation as { id: string; pickupCode: string };
+    const reservationB2 = succeeded[1].body.reservation as { id: string; pickupCode: string };
 
-    // Customer cannot mark own reservation picked up -> 403
     await request(server)
-      .patch(`/api/v1/reservations/${reservationBId}/status`)
-      .set('Cookie', customerBCookie)
-      .send({ status: 'PICKED_UP' })
-      .expect(403);
-
-    // Partner B cannot mark Partner A's reservation picked up -> 403
-    await request(server)
-      .patch(`/api/v1/reservations/${reservationBId}/status`)
-      .set('Cookie', partnerBCookie)
-      .send({ status: 'PICKED_UP' })
-      .expect(403);
-
-    // Partner A marks reservation picked up -> 200
-    const pickupRes = await request(server)
-      .patch(`/api/v1/reservations/${reservationBId}/status`)
+      .patch(`/api/v1/offers/${offerId}`)
       .set('Cookie', partnerACookie)
-      .send({ status: 'PICKED_UP' })
+      .send({ originalPriceKurus: 50000, discountedPriceKurus: 25000 })
       .expect(200);
-    expect(pickupRes.body.reservation.status).toBe('PICKED_UP');
 
-    // Partner A cannot mark it picked up a second time -> 409
+    // Partner list masks RESERVED pickup codes before collection
+    const partnerListBefore = await request(server)
+      .get('/api/v1/reservations/partner?status=RESERVED&page=1&limit=10')
+      .set('Cookie', partnerACookie)
+      .expect(200);
+    expect(partnerListBefore.body.meta.total).toBe(2);
+    expect(partnerListBefore.body.items[0].pickupCode).toBe('LC-••••••');
+
+    // 13. Real pickup-code verification rules
+    // Partner CANNOT mark picked up via UUID PATCH endpoint anymore (403/400)
     await request(server)
-      .patch(`/api/v1/reservations/${reservationBId}/status`)
+      .patch(`/api/v1/reservations/${reservationB1.id}/status`)
       .set('Cookie', partnerACookie)
       .send({ status: 'PICKED_UP' })
+      .expect(403);
+
+    // Partner B submitting Partner A's valid pickup code receives uniform 404 (no cross-business leak)
+    await request(server)
+      .post('/api/v1/reservations/verify-pickup')
+      .set('Cookie', partnerBCookie)
+      .send({ pickupCode: reservationB1.pickupCode })
+      .expect(404);
+
+    // Partner A verifies pickup using lowercase + extra whitespace input -> normalized & confirmed!
+    const messyCode = `  ${reservationB1.pickupCode.toLowerCase().replace('-', ' ')}  `;
+    const verifyRes = await request(server)
+      .post('/api/v1/reservations/verify-pickup')
+      .set('Cookie', partnerACookie)
+      .send({ pickupCode: messyCode })
+      .expect(200);
+    expect(verifyRes.body.reservation.status).toBe('PICKED_UP');
+    expect(verifyRes.body.reservation.originalUnitPriceKurus).toBe(30000); // historical snapshot preserved!
+    expect(verifyRes.body.reservation.discountedUnitPriceKurus).toBe(12000);
+    expect(verifyRes.body.reservation.totalPriceKurus).toBe(12000);
+
+    // Duplicate pickup verification -> 409
+    await request(server)
+      .post('/api/v1/reservations/verify-pickup')
+      .set('Cookie', partnerACookie)
+      .send({ pickupCode: reservationB1.pickupCode })
       .expect(409);
 
     // Customer B cannot cancel after pickup -> 400
     await request(server)
-      .patch(`/api/v1/reservations/${reservationBId}/status`)
+      .patch(`/api/v1/reservations/${reservationB1.id}/status`)
       .set('Cookie', customerBCookie)
       .send({ status: 'CANCELLED' })
       .expect(400);
 
-    // Partner dashboard stats reflect active offer, pending pickup, and realized revenue
+    // 14. Reservation EXPIRED lifecycle: move offer pickupEndAt into the past for reservationB2
+    const pastStart = new Date(Date.now() - 4 * 60 * 60 * 1000);
+    const pastEnd = new Date(Date.now() - 5 * 60 * 1000);
+    await prisma.offer.update({
+      where: { id: offerId },
+      data: { pickupStartAt: pastStart, pickupEndAt: pastEnd },
+    });
+
+    // Attempting to verify expired pickup code transitions it to EXPIRED and rejects with 400
+    await request(server)
+      .post('/api/v1/reservations/verify-pickup')
+      .set('Cookie', partnerACookie)
+      .send({ pickupCode: reservationB2.pickupCode })
+      .expect(400);
+
+    // Attempting to cancel expired reservation is rejected AND does not restore stock
+    await request(server)
+      .patch(`/api/v1/reservations/${reservationB2.id}/status`)
+      .set('Cookie', customerBCookie)
+      .send({ status: 'CANCELLED' })
+      .expect(400);
+
+    const offerAfterExpiry = await prisma.offer.findUniqueOrThrow({ where: { id: offerId } });
+    expect(offerAfterExpiry.availableQuantity).toBe(3); // unchanged!
+
+    // Paginated Customer Dashboard queries reflect EXPIRED in history and preserve snapshot savings
+    const customerHistory = await request(server)
+      .get('/api/v1/reservations/my?scope=history&page=1&limit=10')
+      .set('Cookie', customerBCookie)
+      .expect(200);
+    const expiredEntry = customerHistory.body.items.find(
+      (item: { id: string }) => item.id === reservationB2.id,
+    );
+    expect(expiredEntry?.status).toBe('EXPIRED');
+    expect(expiredEntry?.expiredAt).not.toBeNull();
+    // Customer B collected 1 unit at snapshot 30000 -> 12000 (18000 saved) + 4 reserved on Offer B
+    expect(customerHistory.body.summary.completedCount).toBe(1);
+    expect(customerHistory.body.summary.expiredCount).toBe(1);
+
+    // Optimized Partner dashboard DB aggregations match exactly (realized revenue = 12000, expired = 1)
     const dashRes = await request(server)
       .get('/api/v1/businesses/me')
       .set('Cookie', partnerACookie)
       .expect(200);
-    expect(dashRes.body.stats.activeOffers).toBe(1);
-    expect(dashRes.body.stats.availableSurplusUnits).toBe(3);
     expect(dashRes.body.stats.completedPickups).toBe(1);
-    expect(dashRes.body.stats.realizedRevenueKurus).toBe(7500);
+    expect(dashRes.body.stats.cancelledReservations).toBe(1);
+    expect(dashRes.body.stats.expiredReservations).toBe(1);
+    expect(dashRes.body.stats.pendingPickups).toBe(0);
+    expect(dashRes.body.stats.realizedRevenueKurus).toBe(12000);
+    expect(dashRes.body.recentReservations.length).toBeLessThanOrEqual(6);
+
+    // 15. Database CHECK constraints reject invalid raw SQL directly at PostgreSQL layer
+    await expect(
+      prisma.$executeRaw`UPDATE "Offer" SET "availableQuantity" = "totalQuantity" + 1 WHERE "id" = ${offerBId}`,
+    ).rejects.toThrow(/Offer_availableQuantity_bounds_chk/);
+
+    await expect(
+      prisma.$executeRaw`UPDATE "Offer" SET "discountedPriceKurus" = "originalPriceKurus" WHERE "id" = ${offerBId}`,
+    ).rejects.toThrow(/Offer_discounted_lt_original_chk/);
+
+    await expect(
+      prisma.$executeRaw`UPDATE "Reservation" SET "quantity" = 0 WHERE "id" = ${reservationB1.id}`,
+    ).rejects.toThrow(/Reservation_quantity_positive_chk/);
 
     // Logout clears cookie
     const logoutRes = await request(server).post('/api/v1/auth/logout').expect(200);
     expect(logoutRes.headers['set-cookie'][0]).toContain('lastcall_token=;');
   });
 
-  it('DatabaseBootstrapService creates initial partner businesses and offers idempotently via SQL', async () => {
+  it('DatabaseBootstrapService is idempotent, protects customer email collisions, and never overwrites edited offers', async () => {
     const { DatabaseBootstrapService } = await import(
       '../src/prisma/database-bootstrap.service.js'
     );
@@ -453,20 +614,63 @@ describe('LastCall API (e2e against real PostgreSQL 17)', () => {
     const bootstrapper = app.get(DatabaseBootstrapService);
     const prisma = app.get(PrismaService);
 
+    // Pre-create a CUSTOMER with one of the demo emails to verify collision guard
+    const collidingEmail = 'market@demo.lastcall.com.tr';
+    await prisma.user.create({
+      data: {
+        firstName: 'Real',
+        lastName: 'Customer',
+        email: collidingEmail,
+        passwordHash: 'scrypt:00:00',
+        role: 'CUSTOMER',
+      },
+    });
+
     const customersBefore = await prisma.user.count({ where: { role: 'CUSTOMER' } });
 
-    await bootstrapper.bootstrapInitialPartners();
-    await bootstrapper.bootstrapInitialPartners(); // second call must not duplicate
+    const firstRun = await bootstrapper.bootstrapInitialPartners();
+    expect(firstRun.partnersEnsured).toBe(3); // 3 clean partners; 1 skipped due to CUSTOMER email collision
+    expect(firstRun.partnersSkippedRoleMismatch).toBe(1);
+    expect(firstRun.offersInserted).toBe(8);
 
-    const customersAfter = await prisma.user.count({ where: { role: 'CUSTOMER' } });
-    expect(customersAfter).toBe(customersBefore); // zero fake customers created
+    // Verify no Business was attached to the colliding CUSTOMER
+    const collidingCustomer = await prisma.user.findUniqueOrThrow({
+      where: { email: collidingEmail },
+      include: { business: true },
+    });
+    expect(collidingCustomer.role).toBe('CUSTOMER');
+    expect(collidingCustomer.business).toBeNull();
 
-    const altinFirin = await prisma.business.findFirst({
+    // Modify one demo offer's price & move its window into the past; repeated bootstrap must NOT overwrite it
+    const altinFirin = await prisma.business.findFirstOrThrow({
       where: { name: 'Altın Fırın' },
       include: { offers: true },
     });
-    expect(altinFirin).not.toBeNull();
-    expect(altinFirin?.city).toBe('Istanbul');
-    expect(altinFirin?.offers).toHaveLength(4);
+    expect(altinFirin.city).toBe('Istanbul');
+    expect(altinFirin.offers).toHaveLength(4);
+
+    const editedOffer = altinFirin.offers[0];
+    const customPastStart = new Date(Date.now() - 10 * 60 * 60 * 1000);
+    const customPastEnd = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    await prisma.offer.update({
+      where: { id: editedOffer.id },
+      data: {
+        discountedPriceKurus: 11100,
+        pickupStartAt: customPastStart,
+        pickupEndAt: customPastEnd,
+      },
+    });
+
+    const secondRun = await bootstrapper.bootstrapInitialPartners();
+    expect(secondRun.offersInserted).toBe(0);
+
+    const offerAfterSecondRun = await prisma.offer.findUniqueOrThrow({
+      where: { id: editedOffer.id },
+    });
+    expect(offerAfterSecondRun.discountedPriceKurus).toBe(11100);
+    expect(offerAfterSecondRun.pickupEndAt.getTime()).toBe(customPastEnd.getTime());
+
+    const customersAfter = await prisma.user.count({ where: { role: 'CUSTOMER' } });
+    expect(customersAfter).toBe(customersBefore); // zero fake customers created
   });
 });

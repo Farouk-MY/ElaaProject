@@ -10,6 +10,7 @@ import { ImageUploadField } from "@/components/ui/image-upload-field";
 import { useAuth } from "@/context/auth-context";
 import { ApiError } from "@/lib/api";
 import { UI_COPY } from "@/lib/copy";
+import { validateImageSourceInput } from "@/lib/offer-payload";
 import type { UserRole } from "@/lib/types";
 
 function RegisterFormContent() {
@@ -79,12 +80,9 @@ function RegisterFormContent() {
       if (businessDescription.trim().length < 10) {
         addErr("biz-description", "Business description must be at least 10 characters.");
       }
-      if (
-        businessImageUrl.trim() &&
-        !/^https?:\/\/.+/i.test(businessImageUrl.trim()) &&
-        !businessImageUrl.trim().startsWith("data:image/")
-      ) {
-        addErr("biz-image", "Upload an image file or enter a valid http:// or https:// URL.");
+      const imageError = validateImageSourceInput(businessImageUrl);
+      if (imageError) {
+        addErr("biz-image", imageError);
       }
     }
 
@@ -381,7 +379,7 @@ function RegisterFormContent() {
                     onChange={(e) => setBusinessName(e.target.value)}
                     aria-invalid={Boolean(fieldErrors["biz-name"])}
                     aria-describedby={fieldErrors["biz-name"] ? "biz-name-err" : undefined}
-                    placeholder="e.g. Boulangerie El Hana"
+                    placeholder="e.g. Moda Taş Fırın"
                     className="h-11 w-full rounded-xl border border-[#DCD9CC] bg-[#F8F6EF] px-4 text-sm text-[#202923] focus:border-[#173F35] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173F35]"
                   />
                   {fieldErrors["biz-name"] ? (

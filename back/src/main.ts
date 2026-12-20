@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
+import { resolveTrustProxy } from './common/config/security.config.js';
 
 async function bootstrap(): Promise<void> {
   const useJsonLogs = process.env.LOG_FORMAT !== 'pretty';
@@ -11,11 +12,23 @@ async function bootstrap(): Promise<void> {
     logger: new ConsoleLogger({
       json: useJsonLogs,
       logLevels: ['log', 'warn', 'error', 'fatal'],
-      redact: ['password', 'passwordHash', 'authorization', 'cookie'],
+      redact: [
+        'password',
+        'passwordHash',
+        'authorization',
+        'cookie',
+        'token',
+        'jwtSecret',
+        'pickupCode',
+      ],
     }),
   });
 
-  app.set('trust proxy', 1);
+  const trustProxy = resolveTrustProxy(process.env.TRUST_PROXY);
+  if (trustProxy !== false) {
+    app.set('trust proxy', trustProxy);
+  }
+
   configureApp(app);
 
   const port = Number(process.env.PORT ?? 3001);
@@ -24,6 +37,7 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
   logger.log('LastCall backend API listening', {
     port,
+    trustProxy,
     healthUrl: `http://localhost:${port}/health`,
     docsUrl: `http://localhost:${port}/api/docs`,
   });

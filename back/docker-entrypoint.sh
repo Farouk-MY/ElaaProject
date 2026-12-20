@@ -2,7 +2,7 @@
 set -eu
 
 echo '{"level":"log","context":"Entrypoint","message":"Running Prisma database migrations"}'
-npx prisma migrate deploy
+node scripts/prisma-env.mjs migrate deploy
 
-echo '{"level":"log","context":"Entrypoint","message":"Starting LastCall NestJS backend (SQL partner bootstrap runs on app init if enabled)"}'
+echo '{"level":"log","context":"Entrypoint","message":"Starting LastCall NestJS backend"}'
 exec node dist/main.js

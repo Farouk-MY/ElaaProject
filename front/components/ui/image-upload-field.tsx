@@ -2,9 +2,39 @@
 
 import { Image as ImageIcon, Trash2, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_DATA_IMAGE_URI_LENGTH,
+  validateImageSourceInput,
+} from "@/lib/offer-payload";
 
 const MAX_DIMENSION = 1200;
+const FALLBACK_DIMENSION = 900;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB raw file accepted before client compression
+
+function renderCompressed(
+  img: HTMLImageElement,
+  maxDim: number,
+  quality: number,
+): string | null {
+  let { width, height } = img;
+  if (width > maxDim || height > maxDim) {
+    const ratio = Math.min(maxDim / width, maxDim / height);
+    width = Math.max(1, Math.round(width * ratio));
+    height = Math.max(1, Math.round(height * ratio));
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return null;
+  }
+
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas.toDataURL("image/jpeg", quality);
+}
 
 function compressImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,25 +45,44 @@ function compressImageToDataUrl(file: File): Promise<string> {
       const img = new window.Image();
       img.onerror = () => reject(new Error("Selected file is not a valid image."));
       img.onload = () => {
-        let { width, height } = img;
-        if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
-          const ratio = Math.min(MAX_DIMENSION / width, MAX_DIMENSION / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+        const attempts: Array<[number, number]> = [
+          [MAX_DIMENSION, 0.82],
+          [MAX_DIMENSION, 0.65],
+          [FALLBACK_DIMENSION, 0.55],
+        ];
+
+        let canvasAvailable = false;
+        for (const [dim, quality] of attempts) {
+          const compressed = renderCompressed(img, dim, quality);
+          if (compressed === null) {
+            break;
+          }
+          canvasAvailable = true;
+          if (compressed.length <= MAX_DATA_IMAGE_URI_LENGTH) {
+            resolve(compressed);
+            return;
+          }
         }
 
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
+        if (!canvasAvailable) {
+          const fallbackErr = validateImageSourceInput(rawDataUrl);
+          if (fallbackErr) {
+            reject(
+              new Error(
+                "Browser image compression is unavailable and the selected file exceeds the 1.8 MB upload limit. Choose a smaller image or paste an image URL.",
+              ),
+            );
+            return;
+          }
           resolve(rawDataUrl);
           return;
         }
 
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL("image/jpeg", 0.82);
-        resolve(compressed);
+        reject(
+          new Error(
+            "Image remains larger than the 1.8 MB upload limit even after compression. Please select a smaller photo or paste an image URL.",
+          ),
+        );
       };
       img.src = rawDataUrl;
     };
@@ -46,6 +95,7 @@ export function ImageUploadField({
   label,
   value,
   onChange,
+  onUploadErrorChange,
   error,
   errorId,
   placeholder = "https://images.unsplash.com/...",
@@ -54,6 +104,7 @@ export function ImageUploadField({
   label: string;
   value: string;
   onChange: (nextValue: string) => void;
+  onUploadErrorChange?: (uploadError: string | null) => void;
   error?: string;
   errorId?: string;
   placeholder?: string;
@@ -64,26 +115,38 @@ export function ImageUploadField({
 
   const isUploadedDataUrl = value.startsWith("data:image/");
 
+  function reportUploadError(nextErr: string | null) {
+    setUploadError(nextErr);
+    onUploadErrorChange?.(nextErr);
+  }
+
   async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploadError(null);
-    if (!file.type.startsWith("image/")) {
-      setUploadError("Please select an image file (PNG, JPG, WebP, or GIF).");
+    reportUploadError(null);
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type.toLowerCase())) {
+      reportUploadError("Unsupported file type. Please choose a PNG, JPG, WebP, GIF, or AVIF image.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setUploadError("Image file must be smaller than 10 MB.");
+      reportUploadError("Image file must be smaller than 10 MB before compression.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     setUploading(true);
     try {
       const dataUrl = await compressImageToDataUrl(file);
+      const validationErr = validateImageSourceInput(dataUrl);
+      if (validationErr) {
+        reportUploadError(validationErr);
+        return;
+      }
       onChange(dataUrl);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Could not process image.");
+      reportUploadError(err instanceof Error ? err.message : "Could not process image.");
     } finally {
       setUploading(false);
       if (fileInputRef.current) {
@@ -96,7 +159,8 @@ export function ImageUploadField({
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label htmlFor={id} className="block text-sm font-semibold text-[#202923]">
-          {label} <span className="text-xs font-normal text-[#4E5C53]">(upload file or paste URL)</span>
+          {label}{" "}
+          <span className="text-xs font-normal text-[#4E5C53]">(upload file or paste URL)</span>
         </label>
 
         <div className="flex items-center gap-2">
@@ -122,13 +186,13 @@ export function ImageUploadField({
               type="button"
               onClick={() => {
                 onChange("");
-                setUploadError(null);
+                reportUploadError(null);
               }}
               aria-label="Remove image"
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DCD9CC] bg-white px-2.5 text-xs font-semibold text-[#991B1B] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Clear
+              Remove
             </button>
           ) : null}
         </div>
@@ -160,7 +224,7 @@ export function ImageUploadField({
             type="url"
             value={value}
             onChange={(e) => {
-              setUploadError(null);
+              reportUploadError(null);
               onChange(e.target.value);
             }}
             aria-invalid={Boolean(error || uploadError)}
